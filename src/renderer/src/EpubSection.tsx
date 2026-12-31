@@ -5,6 +5,7 @@ import { offsetOf } from '@shared/place'
 import { BLOCKS, paintMarks, peekAt, readerCss, watchPointer } from './epubDom'
 import type { PageProbe, PageSlot } from './Flow'
 import type { MarkProps } from './PageLayer'
+import { matchRanges } from './search'
 import { applyTidy, removeTidy } from './tidy'
 
 interface Props {
@@ -46,13 +47,15 @@ export default function EpubSection(props: Props): React.JSX.Element {
     locate(target) {
       const doc = frame.current?.contentDocument
       if (!doc) return null
-      const { anchor, fraction, block = -1 } = target
+      const { anchor, fraction, block = -1, find } = target
+      const view = frame.current?.closest('.viewer')?.clientHeight ?? window.innerHeight
+      const match = find && matchRanges(doc.body, find.query)[find.ordinal]
+      if (match) return Math.max(0, match.getBoundingClientRect().top - view * 0.3)
       const node = anchor
         ? (doc.getElementById(anchor) ?? doc.getElementsByName(anchor)[0])
         : doc.querySelectorAll(BLOCKS)[block]
       if (!node) return null
       const { top, height: tall } = node.getBoundingClientRect()
-      const view = frame.current?.closest('.viewer')?.clientHeight ?? window.innerHeight
       const saved = offsetOf(fraction, doc.documentElement.getBoundingClientRect().height, view)
       return !anchor && saved > top - 60 && saved < top + tall ? saved : top
     },
@@ -101,7 +104,7 @@ export default function EpubSection(props: Props): React.JSX.Element {
 
   useEffect(() => {
     if (loaded.current) paintMarks(frame.current, latest.current.marking)
-  }, [marking.marks, marking.tool, marking.coversHidden, marking.peeked])
+  }, [marking.marks, marking.tool, marking.coversHidden, marking.peeked, marking.find?.query, marking.find?.current])
 
   useEffect(() => {
     const doc = frame.current?.contentDocument

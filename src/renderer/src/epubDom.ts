@@ -2,6 +2,7 @@
 import { ERASER_PX, addRange, eraseText, rangeAt, selectedOffsets } from './marks'
 import { highlightValue } from '@shared/colors'
 import type { MarkProps } from './PageLayer'
+import { matchRanges } from './search'
 
 export const BLOCKS = 'p,h1,h2,h3,h4,h5,h6,li,pre,blockquote,figure,table'
 
@@ -20,6 +21,8 @@ export function readerCss(fontScale: number, flowing = false): string {
         : ''
     }
     pre { white-space: pre-wrap; }
+    ::highlight(find) { background-color: ${dark ? '#8a5a00' : '#ffd8a8'}; }
+    ::highlight(find-current) { background-color: #ff8c1a; color: #000; }
     ::highlight(cover) { background-color: #6b6f76; color: transparent; }
     ::highlight(peeked) { text-decoration: underline dashed #6b6f76; }
     [data-tidy] { display: block; }
@@ -35,7 +38,7 @@ export function paintMarks(frame: HTMLIFrameElement | null, marking: MarkProps):
   const doc = frame?.contentDocument
   const win = frame?.contentWindow as (Window & typeof globalThis) | null
   if (!doc?.body || !win) return
-  const { marks, coversHidden, peeked, tool } = marking
+  const { marks, coversHidden, peeked, tool, find } = marking
   doc.body.classList.remove('tool-erase', 'tool-highlight', 'tool-cover')
   if (tool !== 'none') doc.body.classList.add(`tool-${tool}`)
 
@@ -45,6 +48,11 @@ export function paintMarks(frame: HTMLIFrameElement | null, marking: MarkProps):
     const name = m.kind === 'highlight' ? `hl-${highlightValue(m.color).slice(1)}` : peeked.has(m.id) ? 'peeked' : 'cover'
     const range = rangeAt(doc.body, m.start, m.end)
     if (range) groups.set(name, [...(groups.get(name) ?? []), range])
+  }
+  if (find) {
+    const ranges = matchRanges(doc.body, find.query)
+    groups.set('find', ranges)
+    if (ranges[find.current]) groups.set('find-current', [ranges[find.current]])
   }
   // one style rule for each colour in use
   let style = doc.getElementById('mark-colors')
@@ -61,7 +69,9 @@ export function paintMarks(frame: HTMLIFrameElement | null, marking: MarkProps):
   win.CSS.highlights.clear()
   for (const [name, ranges] of groups) {
     const highlight = new win.Highlight(...ranges)
-    if (name === 'cover') highlight.priority = 1 // hides text even where it is also highlighted
+    if (name === 'find') highlight.priority = 1
+    if (name === 'find-current') highlight.priority = 2
+    if (name === 'cover') highlight.priority = 3 // hides text even where it is also highlighted or found
     win.CSS.highlights.set(name, highlight)
   }
 }

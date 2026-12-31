@@ -14,6 +14,7 @@ No server, no network: the app blocks every non-local request.
 - Back up and restore (File menu or the library screen): everything, or only notes and marks. Restoring adds to
   what you have and removes nothing.
 - Review sheet (Ctrl+E): your notes, gathered by chapter, for one chapter or the whole book; can be exported.
+- Find in book (Ctrl+F): every match listed with its page; scanned pages and photos have no text to search.
 - Bookmarks (Ctrl+D) and per-chapter progress (to read, read, reviewed), shown with the table of contents.
 - View > Tidy Layout breaks up EPUB text that arrived as one solid block (common in scanned books). It only
   changes how the page is shown, and is remembered per book. It cannot restore code indentation.
@@ -26,7 +27,7 @@ No server, no network: the app blocks every non-local request.
 
 ## Keys
 Arrows / Page Up / Page Down turn pages (Space too in EPUB). Ctrl+O add books, Ctrl+L library,
-Ctrl+B side panel (bold while writing a note), Ctrl+F search contents. In a note: Tab / Shift+Tab indent,
+Ctrl+B side panel (bold while writing a note), Ctrl+F find in book, Ctrl+Shift+F search contents. In a note: Tab / Shift+Tab indent,
 Ctrl+B / I / U format.
 
 ## Run it on Windows
@@ -55,7 +56,6 @@ your books). Back up the folder. Uninstalling does not delete it.
 - DRM-protected EPUBs and password-protected PDFs can't be opened.
 - EPUB scripts, audio and video are removed; web links are shown as plain text.
 - Scanned PDF pages and JPGs have no selectable text.
-- No full-text search of books (search covers the table of contents and your notes).
 
 ## Spell check
 English dictionaries (US/UK/CA/AU) are bundled, so spell check in notes works offline.

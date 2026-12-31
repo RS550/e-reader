@@ -15,6 +15,7 @@ import {
 } from './marks'
 import type { Tool } from './marks'
 import { highlightValue } from '@shared/colors'
+import { matchRanges } from './search'
 
 export interface PageSurface {
   width: number
@@ -32,6 +33,15 @@ export interface MarkProps {
   onPeek: (id: string) => void
   onPreview: (marks: PageMarks) => void
   onCommit: (before: PageMarks, after: PageMarks) => void
+  /** Words being searched for: every match is shaded, and the one being looked at more strongly */
+  find?: {
+    query: string
+    /** Which match on this page is being looked at, or -1 */
+    current: number
+    tick: number
+    /** Scroll to it from here (one page at a time; continuous scrolling does that itself) */
+    reveal: boolean
+  }
 }
 
 type Point = [number, number]
@@ -65,6 +75,28 @@ export default function PageLayer(props: PageSurface & MarkProps): React.JSX.Ele
       }))
     )
   }, [marks.text, textRoot, width, height])
+
+  const [found, setFound] = useState<Box[][]>([])
+  const query = props.find?.query
+  useLayoutEffect(() => {
+    if (!textRoot || !svg.current || !query) return setFound([])
+    const origin = svg.current.getBoundingClientRect()
+    setFound(
+      matchRanges(textRoot, query).map((range) =>
+        Array.from(range.getClientRects())
+          .filter((r) => r.width > 0.5 && r.height > 0.5)
+          .map((r) => ({ x: r.left - origin.left, y: r.top - origin.top, w: r.width, h: r.height }))
+      )
+    )
+  }, [query, textRoot, width, height])
+
+  const revealed = useRef(-1)
+  useEffect(() => {
+    const find = latest.current.find
+    if (!find?.reveal || find.current < 0 || revealed.current === find.tick || !found[find.current]) return
+    revealed.current = find.tick
+    svg.current?.querySelector('.find-hit.current')?.scrollIntoView({ block: 'center', inline: 'nearest' })
+  }, [found, props.find?.current, props.find?.tick])
 
   // selecting text with the highlighter marks it
   useEffect(() => {
@@ -170,6 +202,11 @@ export default function PageLayer(props: PageSurface & MarkProps): React.JSX.Ele
       {textRects
         .filter((t) => t.mark.kind === 'highlight')
         .map((t) => t.rects.map((r, i) => <rect key={`${t.mark.id}-${i}`} className="text-highlight" x={r.x} y={r.y} width={r.w} height={r.h} fill={highlightValue(t.mark.color)} />))}
+      {found.map((rects, i) =>
+        rects.map((r, j) => (
+          <rect key={`find-${i}-${j}`} className={`find-hit${i === props.find?.current ? ' current' : ''}`} x={r.x} y={r.y} width={r.w} height={r.h} />
+        ))
+      )}
       {marks.strokes.map((s) => (
         <polyline key={s.id} className="stroke" points={line(s.points)} stroke={highlightValue(s.color)} strokeWidth={s.width * width} />
       ))}

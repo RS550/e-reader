@@ -33,6 +33,8 @@ import { chapterKey, placeLabel, sectionAt, sectionPath } from '@shared/notes'
 import ReviewSheet from './ReviewSheet'
 import { useNotes } from './useNotes'
 import Toc from './Toc'
+import SearchPanel from './SearchPanel'
+import { useSearch } from './useSearch'
 import { readOutline } from './outline'
 import { allGroupKeys, ancestorKeys, buildTree, filterSections, tokens } from './tocTree'
 import { friendlyError } from './util'
@@ -89,7 +91,11 @@ export default function Reader({ doc, onDocumentChanged, onClose }: Props): Reac
   const [editing, setEditing] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const notes = useNotes(doc.id)
-  const [sidebarTab, setSidebarTab] = useState<'contents' | 'notes'>('notes')
+  const [sidebarTab, setSidebarTab] = useState<'contents' | 'notes' | 'search'>('notes')
+  const [findText, setFindText] = useState('')
+  const [findAt, setFindAt] = useState(-1)
+  const findRef = useRef<HTMLInputElement>(null)
+  const tabBeforeSearch = useRef<'contents' | 'notes'>('notes')
   const [sidebarOpen, setSidebarOpen] = useState(() => remembered('sidebarOpen', 'true') !== 'false')
   const [query, setQuery] = useState('')
   const [openGroups, setOpenGroups] = useState<Set<string>>(() => new Set())
@@ -200,11 +206,11 @@ export default function Reader({ doc, onDocumentChanged, onClose }: Props): Reac
   }, [page]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const goTo = useCallback(
-    (n: number, anchor = '', fraction = 0, block = -1) => {
+    (n: number, anchor = '', fraction = 0, block = -1, find?: Target['find']) => {
       if (!Number.isFinite(n)) return
       const max = pageCount > 0 ? pageCount : n
       const next = Math.min(Math.max(Math.round(n), 1), max)
-      setTarget((t) => ({ page: next, anchor, fraction, block, tick: t.tick + 1 }))
+      setTarget((t) => ({ page: next, anchor, fraction, block, find, tick: t.tick + 1 }))
       setAt(next)
       setPosition({ fraction, passed: [] })
     },
@@ -229,6 +235,40 @@ export default function Reader({ doc, onDocumentChanged, onClose }: Props): Reac
       searchRef.current?.focus()
       searchRef.current?.select()
     }, 30)
+  }
+
+  // ---- find in the book ----
+  const results = useSearch(findText, pdf, book)
+  const findOpen = sidebarOpen && sidebarTab === 'search'
+  useEffect(() => setFindAt(-1), [results.query])
+
+  function openFind(): void {
+    if (sidebarTab !== 'search') tabBeforeSearch.current = sidebarTab
+    if (!sidebarOpen) setSidebar(true)
+    setSidebarTab('search')
+    setTimeout(() => {
+      findRef.current?.focus()
+      findRef.current?.select()
+    }, 30)
+  }
+
+  const closeFind = (): void => setSidebarTab(tabBeforeSearch.current)
+
+  function goToHit(index: number): void {
+    const hit = results.hits[index]
+    if (!hit) return
+    setFindAt(index)
+    goTo(hit.page, '', 0, -1, { query: results.query, ordinal: hit.ordinal })
+  }
+
+  /** The next or previous match; the first one starts from the page you are on */
+  function stepHit(direction: 1 | -1): void {
+    const { hits } = results
+    if (!hits.length) return
+    if (findAt >= 0) return goToHit((findAt + direction + hits.length) % hits.length)
+    const ahead = hits.findIndex((h) => h.page >= page)
+    const behind = hits.map((h) => h.page <= page).lastIndexOf(true)
+    goToHit(direction > 0 ? Math.max(ahead, 0) : behind >= 0 ? behind : hits.length - 1)
   }
 
   const topBlock = (): number => (continuous ? flowRef.current?.topBlock() : epubRef.current?.topBlock()) ?? -1
@@ -312,17 +352,18 @@ export default function Reader({ doc, onDocumentChanged, onClose }: Props): Reac
     contents: Number(remembered('contentsWidth', '300')) || 300,
     notes: Number(remembered('notesWidth', '380')) || 380
   }))
+  const widthOf = sidebarTab === 'contents' ? 'contents' : 'notes' // search shares the notes width
   function startResize(e: React.PointerEvent<HTMLDivElement>): void {
     const handle = e.currentTarget
     handle.setPointerCapture(e.pointerId)
-    let width = widths[sidebarTab]
+    let width = widths[widthOf]
     const move = (m: PointerEvent): void => {
       width = Math.round(Math.min(Math.max(m.clientX, 240), Math.min(700, window.innerWidth - 360)))
-      setWidths((w) => ({ ...w, [sidebarTab]: width }))
+      setWidths((w) => ({ ...w, [widthOf]: width }))
     }
     const stop = (): void => {
       handle.removeEventListener('pointermove', move)
-      remember(`${sidebarTab}Width`, String(width))
+      remember(`${widthOf}Width`, String(width))
     }
     handle.addEventListener('pointermove', move)
     handle.addEventListener('lostpointercapture', stop, { once: true })
@@ -338,10 +379,14 @@ export default function Reader({ doc, onDocumentChanged, onClose }: Props): Reac
     }
     const t = e.target as HTMLElement | null
     const typing = !!t && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName))
-    if (t?.isContentEditable && (e.ctrlKey || e.metaKey)) return // Ctrl+B is bold while writing
+    if (t?.isContentEditable && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() !== 'f') return // Ctrl+B is bold while writing
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
       e.preventDefault()
-      return focusSearch()
+      return e.shiftKey ? focusSearch() : openFind()
+    }
+    if (e.key === 'F3' && findOpen) {
+      e.preventDefault()
+      return stepHit(e.shiftKey ? -1 : 1)
     }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
       e.preventDefault()
@@ -363,7 +408,7 @@ export default function Reader({ doc, onDocumentChanged, onClose }: Props): Reac
       else undoMark()
       return
     }
-    if (e.key === 'Escape') return setTool('none')
+    if (e.key === 'Escape') return findOpen ? closeFind() : setTool('none')
     if (e.ctrlKey || e.metaKey || e.altKey) return
     if (t?.tagName === 'BUTTON' && e.key === ' ') return
     if (continuous) {
@@ -406,8 +451,13 @@ export default function Reader({ doc, onDocumentChanged, onClose }: Props): Reac
     if (!continuous) setPeeked(new Set()) // when scrolling, both pages can be in view
   }, [page]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  const hit = results.hits[findAt]
   const markingFor = (page: number): MarkProps => ({
     marks: marks.get(page),
+    find:
+      findOpen && results.query
+        ? { query: results.query, current: hit?.page === page ? hit.ordinal : -1, tick: target.tick, reveal: !continuous }
+        : undefined,
     tool,
     color,
     coversHidden,
@@ -529,6 +579,7 @@ export default function Reader({ doc, onDocumentChanged, onClose }: Props): Reac
     } else if (command === 'export-docx') void exportNotes('docx')
     else if (command === 'export-txt') void exportNotes('txt')
     else if (command === 'focus-search') focusSearch()
+    else if (command === 'find-in-book') openFind()
     else if (command === 'toggle-bookmark') void toggleBookmark()
     else if (command === 'review-sheet') openReview()
   }
@@ -567,11 +618,17 @@ export default function Reader({ doc, onDocumentChanged, onClose }: Props): Reac
       <aside
         className={`sidebar${sidebarOpen ? '' : ' collapsed'}`}
         aria-hidden={!sidebarOpen}
-        style={{ width: widths[sidebarTab] }}
+        style={{ width: widths[widthOf] }}
       >
         <div className="sidebar-head">
-          <strong title={doc.title}>{sidebarTab === 'notes' ? 'Notes' : doc.title}</strong>
+          <strong title={doc.title}>{sidebarTab === 'notes' ? 'Notes' : sidebarTab === 'search' ? 'Search' : doc.title}</strong>
+          {sidebarTab === 'search' && (
+            <button className="icon-btn" onClick={closeFind} aria-label="Close search" title="Close search (Esc)">
+              ×
+            </button>
+          )}
           <button
+            hidden={sidebarTab === 'search'}
             className={`icon-btn${sidebarTab === 'notes' ? ' on' : ''}`}
             onClick={toggleNotes}
             aria-pressed={sidebarTab === 'notes'}
@@ -587,7 +644,25 @@ export default function Reader({ doc, onDocumentChanged, onClose }: Props): Reac
           </button>
         </div>
 
-        {sidebarTab === 'notes' ? (
+        {sidebarTab === 'search' ? (
+          <SearchPanel
+            inputRef={findRef}
+            typed={findText}
+            onType={setFindText}
+            result={results}
+            current={findAt}
+            pageCount={pageCount}
+            picturesOnly={doc.format === 'images'}
+            isEpub={isEpub}
+            placeOf={(n) => ({
+              chapter: sectionAt(sections, n, [], doc.pageOffset, isEpub)?.title ?? '',
+              place: isEpub ? `Section ${n}` : n - doc.pageOffset >= 1 ? `p. ${n - doc.pageOffset}` : `file p. ${n}`
+            })}
+            onGo={goToHit}
+            onStep={stepHit}
+            onClose={closeFind}
+          />
+        ) : sidebarTab === 'notes' ? (
           <NotesPanel
             doc={doc}
             sections={sections}
@@ -767,6 +842,18 @@ export default function Reader({ doc, onDocumentChanged, onClose }: Props): Reac
           {isEpub && <span className="muted">{percentOf(position.fraction)}%</span>}
           {!isEpub && doc.pageOffset !== 0 && printedPage >= 1 && <span className="muted">(book p. {printedPage})</span>}
           <span className="spacer" />
+          <button
+            className="secondary small bookmark-toggle"
+            onClick={() => (findOpen ? closeFind() : openFind())}
+            aria-pressed={findOpen}
+            aria-label="Find in book"
+            title="Find in this book (Ctrl+F)"
+          >
+            <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+              <circle cx="10" cy="10" r="6.5" fill="none" stroke="currentColor" strokeWidth="2.2" />
+              <path d="M15 15l6 6" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
+            </svg>
+          </button>
           <button
             className={`secondary small bookmark-toggle${bookmarkHere ? ' on' : ''}`}
             onClick={() => void toggleBookmark()}

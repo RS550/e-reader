@@ -199,7 +199,8 @@ function buildMenu(): Menu {
       label: 'View',
       submenu: [
         { label: 'Show or Hide Side Panel (Ctrl+B)', enabled: s.hasBook, click: () => sendCommand('toggle-sidebar') },
-        { label: 'Search Contents (Ctrl+F)', enabled: s.hasBook, click: () => sendCommand('focus-search') },
+        { label: 'Find in Book (Ctrl+F)', enabled: s.hasBook, click: () => sendCommand('find-in-book') },
+        { label: 'Search Contents (Ctrl+Shift+F)', enabled: s.hasBook, click: () => sendCommand('focus-search') },
         { label: 'Bookmark This Page (Ctrl+D)', enabled: s.hasBook, click: () => sendCommand('toggle-bookmark') },
         { label: 'Review Sheet (Ctrl+E)', enabled: s.hasBook, click: () => sendCommand('review-sheet') },
         {

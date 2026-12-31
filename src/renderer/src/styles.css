@@ -397,3 +397,17 @@ button.book-main:disabled { opacity: 0.55; }
 .viewer.epub-flow .flow { gap: 0; width: auto; }
 .viewer.epub-flow .flow-page { border-bottom: 1px solid var(--border); }
 .epub-section { display: block; width: 100%; border: 0; }
+
+/* ---------- find in the book ---------- */
+.find-panel { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.find-status { display: flex; align-items: center; gap: 6px; padding: 8px 12px; }
+.find-status span { flex: 1; font-size: 0.9em; }
+.find-note { margin: 0; padding: 0 12px 8px; font-size: 0.85em; }
+.find-results { list-style: none; margin: 0; padding: 0; overflow: auto; flex: 1; border-top: 1px solid var(--border); }
+.find-results button { display: block; width: 100%; text-align: left; background: none; color: inherit; border: 0; border-left: 3px solid transparent; border-bottom: 1px solid var(--border); border-radius: 0; padding: 8px 12px 8px 9px; font: inherit; line-height: 1.4; overflow-wrap: anywhere; cursor: pointer; }
+.find-results button:hover { background: var(--bg); }
+.find-results button[aria-current='true'] { border-left-color: #ff8c1a; background: var(--bg); }
+.find-results mark { background: #ffd8a8; color: #000; }
+.find-place { display: block; font-size: 0.8em; }
+.find-hit { fill: #ffb347; fill-opacity: 0.4; pointer-events: none; }
+.find-hit.current { fill: #ff7a00; fill-opacity: 0.55; stroke: #c25400; stroke-width: 1; }

@@ -150,6 +150,7 @@ export type MenuCommand =
   | 'show-library'
   | 'toggle-sidebar'
   | 'focus-search'
+  | 'find-in-book'
   | 'open-settings'
   | 'edit-contents'
   | 'toggle-tidy'

@@ -2,6 +2,7 @@ import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef } from 'rea
 import type { EpubBook } from './epub'
 import { offsetOf } from '@shared/place'
 import { rangeAt } from './marks'
+import { matchRanges } from './search'
 import { BLOCKS, paintMarks, peekAt, readerCss, watchPointer } from './epubDom'
 import type { MarkProps } from './PageLayer'
 import { applyTidy, removeTidy } from './tidy'
@@ -14,6 +15,8 @@ export interface Target {
   tick: number
   /** A paragraph to put at the top; more exact than `fraction` when the text size has changed */
   block?: number
+  /** A search match to bring into view */
+  find?: { query: string; ordinal: number }
 }
 
 export interface EpubHandle {
@@ -73,6 +76,12 @@ const EpubView = forwardRef<EpubHandle, Props>(function EpubView(props, ref) {
       ? (doc.getElementById(anchor) ?? doc.getElementsByName(anchor)[0])
       : doc.querySelectorAll(BLOCKS)[block]
     const saved = offsetOf(fraction, el.scrollHeight, el.clientHeight)
+    const { find } = latest.current.target
+    const match = find && matchRanges(doc.body, find.query)[find.ordinal]
+    if (match) {
+      el.scrollTop += match.getBoundingClientRect().top - el.clientHeight * 0.3
+      return report()
+    }
     if (node) {
       node.scrollIntoView()
       // go to the exact spot when it is still inside that paragraph; after a text size change it may not be
@@ -129,7 +138,7 @@ const EpubView = forwardRef<EpubHandle, Props>(function EpubView(props, ref) {
 
   useEffect(() => {
     if (loadedIndex.current === index) paint()
-  }, [props.marking.marks, props.marking.tool, props.marking.coversHidden, props.marking.peeked]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [props.marking.marks, props.marking.tool, props.marking.coversHidden, props.marking.peeked, props.marking.find?.query, props.marking.find?.current]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // a jump within the section that is already showing
   useEffect(() => {
