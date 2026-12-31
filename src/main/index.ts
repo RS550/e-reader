@@ -8,8 +8,10 @@ import { createBackup, restoreBackup } from './backup'
 import { booksFolder, chooseBooksFolder, scanBooksFolder, stopBooksFolder } from './folder'
 import { addBooks, readDocumentData, removeDocument, hasFile } from './library'
 import { MAX_PLACE } from '../shared/place'
+import { exportEpubPdf, exportPdf, startPictures, writePicture } from './exportBook'
+import { applyPages, forgetPicked, pickPages } from './pages'
 import { IPC } from '../shared/types'
-import type { DocumentPatch, MenuCommand, MenuState, NewNote, NewSection, NoteNode, PageMarks, NewBookmark } from '../shared/types'
+import type { ExportPage, PageSource, DocumentPatch, MenuCommand, MenuState, NewNote, NewSection, NoteNode, PageMarks, NewBookmark } from '../shared/types'
 
 let db: ReaderDb
 
@@ -175,6 +177,7 @@ function buildMenu(): Menu {
             { label: 'Text File…', enabled: s.hasBook, click: () => sendCommand('export-txt') }
           ]
         },
+        { label: 'Export Book…', enabled: s.hasBook, click: () => sendCommand('export-book') },
         { type: 'separator' },
         { label: 'Remove This Book…', enabled: s.hasBook, click: () => sendCommand('remove-book') },
         { type: 'separator' },
@@ -192,6 +195,7 @@ function buildMenu(): Menu {
         { role: 'paste' },
         { role: 'selectAll' },
         { type: 'separator' },
+        { label: 'Add or Arrange Pages…', enabled: s.hasBook && !s.isEpub, click: () => sendCommand('arrange-pages') },
         { label: 'Edit Table of Contents…', enabled: s.hasBook, click: () => sendCommand('edit-contents') }
       ]
     },
@@ -330,6 +334,34 @@ function validateMarks(input: unknown): PageMarks {
 }
 
 function registerIpc(): void {
+  const parentOf = (e: Electron.IpcMainInvokeEvent): BrowserWindow | null => BrowserWindow.fromWebContents(e.sender)
+  const id = (v: unknown): number => {
+    if (!isInt(v)) throw new Error('Invalid id')
+    return v
+  }
+  ipcMain.handle(IPC.pickPages, (e) => pickPages(parentOf(e)))
+  ipcMain.handle(IPC.forgetPicked, () => forgetPicked())
+  ipcMain.handle(IPC.applyPages, (_e, documentId: unknown, plan: unknown) => {
+    const ok =
+      Array.isArray(plan) &&
+      plan.length <= 20000 &&
+      plan.every((p: PageSource) => p && isInt(p.page) && p.page >= 1 && (p.file === undefined || typeof p.file === 'string'))
+    if (!ok) throw new Error('Invalid page changes')
+    return applyPages(db, id(documentId), plan as PageSource[])
+  })
+  ipcMain.handle(IPC.exportPdf, (e, documentId: unknown, marks: unknown) => {
+    if (!Array.isArray(marks)) throw new Error('Invalid export request')
+    return exportPdf(db, id(documentId), marks as ExportPage[], parentOf(e))
+  })
+  ipcMain.handle(IPC.exportEpubPdf, (e, documentId: unknown, html: unknown) => {
+    if (typeof html !== 'string') throw new Error('Invalid export request')
+    return exportEpubPdf(db, id(documentId), html, parentOf(e))
+  })
+  ipcMain.handle(IPC.startPictures, (e, documentId: unknown) => startPictures(db, id(documentId), parentOf(e)))
+  ipcMain.handle(IPC.writePicture, (_e, page: unknown, bytes: unknown) => {
+    if (!isInt(page) || page < 1 || !(bytes instanceof Uint8Array)) throw new Error('Invalid export request')
+    return writePicture(page, bytes)
+  })
   ipcMain.handle(IPC.listMarks, (_e, documentId: unknown) => {
     if (!isInt(documentId)) throw new Error('Invalid id')
     return db.listMarks(documentId)

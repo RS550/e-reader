@@ -18,6 +18,7 @@ export default function App(): React.JSX.Element {
   const [openId, setOpenId] = useState<number | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [version, setVersion] = useState(0) // bumped to open a book afresh
 
   const refresh = useCallback(async () => {
     try {
@@ -143,7 +144,20 @@ export default function App(): React.JSX.Element {
   if (docs === null) return <main className="library">{message ? <p className="error">{message}</p> : <p className="muted">Loading…</p>}</main>
 
   const open = docs.find((d) => d.id === openId)
-  if (open) return <Reader key={open.id} doc={open} onDocumentChanged={refresh} onClose={() => void show(null)} />
+  if (open) {
+    return (
+      <Reader
+        key={`${open.id}:${version}`}
+        doc={open}
+        onDocumentChanged={refresh}
+        onClose={() => void show(null)}
+        onReload={async () => {
+          await refresh()
+          setVersion((v) => v + 1)
+        }}
+      />
+    )
+  }
 
   return (
     <Library

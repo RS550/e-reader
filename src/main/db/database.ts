@@ -326,6 +326,59 @@ export class ReaderDb {
     this.db.exec('DELETE FROM folder_files')
   }
 
+  /** A book's pages were added, moved or removed: everything tied to a page follows it */
+  rearrangePages(
+    id: number,
+    change: { checksum: string; format: DocumentFormat; pageCount: number; oldCount: number; moved: Map<number, number> }
+  ): void {
+    const { moved } = change
+    /** For things that must land somewhere: the next page that survived, or the last one */
+    const near = (page: number): number => {
+      for (let p = Math.max(page, 1); p <= change.oldCount; p++) if (moved.has(p)) return moved.get(p)!
+      return change.pageCount
+    }
+    this.transaction(() => {
+      const marks = this.db.prepare('SELECT page, data FROM marks WHERE document_id = ?').all(id) as unknown as {
+        page: number
+        data: string
+      }[]
+      this.db.prepare('DELETE FROM marks WHERE document_id = ?').run(id)
+      const insert = this.db.prepare('INSERT INTO marks (document_id, page, data) VALUES (?, ?, ?)')
+      for (const m of marks) if (moved.has(m.page)) insert.run(id, moved.get(m.page)!, m.data)
+
+      // a note on a removed page is kept, as a note on the whole book
+      const notes = this.db.prepare('SELECT id, page FROM notes WHERE document_id = ? AND page IS NOT NULL').all(id)
+      for (const n of notes as unknown as { id: number; page: number }[]) {
+        this.db.prepare('UPDATE notes SET page = ? WHERE id = ?').run(moved.get(n.page) ?? null, n.id)
+      }
+      const bookmarks = this.db.prepare('SELECT id, page FROM bookmarks WHERE document_id = ?').all(id)
+      for (const b of bookmarks as unknown as { id: number; page: number }[]) {
+        const to = moved.get(b.page)
+        if (to === undefined) this.db.prepare('DELETE FROM bookmarks WHERE id = ?').run(b.id)
+        else this.db.prepare('UPDATE bookmarks SET page = ? WHERE id = ?').run(to, b.id)
+      }
+
+      const doc = this.mustGetDocument(id)
+      const sections = this.listSections(id)
+        .map((s) => ({ id: s.id, page: near(s.printedPage + doc.pageOffset) }))
+        .map((s, order) => ({ ...s, order }))
+        .sort((a, b) => a.page - b.page || a.order - b.order)
+      sections.forEach((s, i) =>
+        this.db
+          .prepare('UPDATE sections SET printed_page = ?, sort_order = ? WHERE id = ?')
+          .run(s.page - doc.pageOffset, i, s.id)
+      )
+
+      this.db
+        .prepare(
+          'UPDATE documents SET checksum = ?, format = ?, page_count = ?, last_page = ?, last_fraction = 0 WHERE id = ?'
+        )
+        .run(change.checksum, change.format, change.pageCount, near(doc.lastPage), id)
+      // the books folder must not put the old pages back over these
+      this.db.prepare('UPDATE folder_files SET document_id = NULL WHERE document_id = ?').run(id)
+    })
+  }
+
   replaceContent(id: number, checksum: string, pageCount: number): void {
     this.db.prepare('UPDATE documents SET checksum = ?, page_count = ? WHERE id = ?').run(checksum, pageCount, id)
   }

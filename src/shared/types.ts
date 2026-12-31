@@ -150,6 +150,8 @@ export type MenuCommand =
   | 'show-library'
   | 'toggle-sidebar'
   | 'focus-search'
+  | 'export-book'
+  | 'arrange-pages'
   | 'find-in-book'
   | 'open-settings'
   | 'edit-contents'
@@ -180,6 +182,13 @@ export interface MenuState {
 
 /** The only calls the renderer is allowed to make. Implemented in main, exposed via preload. */
 export interface ReaderApi {
+  pickPages(): Promise<PickedFile[]>
+  forgetPicked(): Promise<void>
+  applyPages(documentId: number, plan: PageSource[]): Promise<void>
+  exportPdf(documentId: number, marks: ExportPage[]): Promise<string | null>
+  exportEpubPdf(documentId: number, html: string): Promise<string | null>
+  startPictures(documentId: number): Promise<string | null>
+  writePicture(page: number, bytes: Uint8Array): Promise<void>
   setMenuState(state: MenuState): void
   /** Returns a function that stops listening */
   onMenuCommand(callback: (command: MenuCommand) => void): () => void
@@ -230,6 +239,25 @@ export interface ReaderApi {
   saveMarks(documentId: number, page: number, marks: PageMarks): Promise<void>
 }
 
+/** The marks to draw on one exported page, as fractions of the page */
+export interface ExportPage {
+  page: number
+  boxes: { x: number; y: number; w: number; h: number; color: string; kind: 'highlight' | 'cover' }[]
+  strokes: { points: [number, number][]; color: string; width: number }[]
+}
+
+/** One page of a rearranged book: an existing page, or a page of a file being added */
+export type PageSource = { file?: undefined; page: number } | { file: string; page: number }
+
+/** A file chosen for adding pages */
+export interface PickedFile {
+  id: string
+  name: string
+  kind: 'pdf' | 'jpg'
+  pages: number
+  bytes: Uint8Array
+}
+
 export const IPC = {
   menuState: 'menu:state',
   menuCommand: 'menu:command',
@@ -258,5 +286,12 @@ export const IPC = {
   createBackup: 'backup:create',
   restoreBackup: 'backup:restore',
   listProgress: 'progress:list',
-  setProgress: 'progress:set'
+  setProgress: 'progress:set',
+  pickPages: 'pages:pick',
+  forgetPicked: 'pages:forget',
+  applyPages: 'pages:apply',
+  exportPdf: 'export:pdf',
+  exportEpubPdf: 'export:epub-pdf',
+  startPictures: 'export:pictures-start',
+  writePicture: 'export:pictures-write'
 } as const

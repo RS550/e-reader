@@ -3,6 +3,13 @@ import { IPC } from '../shared/types'
 import type { MenuCommand, ReaderApi } from '../shared/types'
 
 const api: ReaderApi = {
+  pickPages: () => ipcRenderer.invoke(IPC.pickPages),
+  forgetPicked: () => ipcRenderer.invoke(IPC.forgetPicked),
+  applyPages: (documentId, plan) => ipcRenderer.invoke(IPC.applyPages, documentId, plan),
+  exportPdf: (documentId, marks) => ipcRenderer.invoke(IPC.exportPdf, documentId, marks),
+  exportEpubPdf: (documentId, html) => ipcRenderer.invoke(IPC.exportEpubPdf, documentId, html),
+  startPictures: (documentId) => ipcRenderer.invoke(IPC.startPictures, documentId),
+  writePicture: (page, bytes) => ipcRenderer.invoke(IPC.writePicture, page, bytes),
   setMenuState: (state) => ipcRenderer.send(IPC.menuState, state),
   onMenuCommand: (callback) => {
     const handler = (_e: unknown, command: MenuCommand): void => callback(command)

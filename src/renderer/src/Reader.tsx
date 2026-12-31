@@ -7,6 +7,7 @@ import type {
   MenuCommand,
   NewSection,
   Note,
+  PageSource,
   Section
 } from '@shared/types'
 import { openPdf } from './pdf'
@@ -34,6 +35,8 @@ import ReviewSheet from './ReviewSheet'
 import { useNotes } from './useNotes'
 import Toc from './Toc'
 import SearchPanel from './SearchPanel'
+import ExportDialog from './ExportDialog'
+import PagesDialog from './PagesDialog'
 import { useSearch } from './useSearch'
 import { readOutline } from './outline'
 import { allGroupKeys, ancestorKeys, buildTree, filterSections, tokens } from './tocTree'
@@ -43,6 +46,8 @@ interface Props {
   doc: LibraryDocument
   onDocumentChanged: () => Promise<void>
   onClose: () => void
+  /** The book's pages were rearranged: open it afresh */
+  onReload: () => Promise<void>
 }
 
 const ZOOM_STEPS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3]
@@ -64,7 +69,7 @@ function remember(key: string, value: string): void {
   }
 }
 
-export default function Reader({ doc, onDocumentChanged, onClose }: Props): React.JSX.Element {
+export default function Reader({ doc, onDocumentChanged, onClose, onReload }: Props): React.JSX.Element {
   const isEpub = doc.format === 'epub'
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null)
   const [book, setBook] = useState<EpubBook | null>(null)
@@ -89,6 +94,9 @@ export default function Reader({ doc, onDocumentChanged, onClose }: Props): Reac
   const [fontScale, setFontScale] = useState(() => Number(remembered('fontScale', '100')) || 100)
   const [sections, setSections] = useState<Section[]>([])
   const [editing, setEditing] = useState(false)
+  const [exporting, setExporting] = useState(false)
+  const [arranging, setArranging] = useState(false)
+  const rearranged = useRef(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const notes = useNotes(doc.id)
   const [sidebarTab, setSidebarTab] = useState<'contents' | 'notes' | 'search'>('notes')
@@ -185,7 +193,8 @@ export default function Reader({ doc, onDocumentChanged, onClose }: Props): Reac
   const place = useRef({ lastPage: page, lastFraction: position.fraction })
   place.current = { lastPage: page, lastFraction: isEpub || continuous ? position.fraction : 0 }
   const savePlace = useCallback(() => {
-    // a removed book has nothing left to save to
+    // a removed book has nothing left to save to, and a rearranged one already knows the new page
+    if (rearranged.current) return
     void window.reader.updateDocument(doc.id, place.current).catch(() => undefined)
   }, [doc.id])
   useEffect(() => {
@@ -372,7 +381,7 @@ export default function Reader({ doc, onDocumentChanged, onClose }: Props): Reac
   // ---- keyboard (the handler is replaced every render; EPUB pages forward their keys to it too) ----
   const keyHandler = useRef<(e: KeyboardEvent) => void>(() => undefined)
   keyHandler.current = (e) => {
-    if (settingsOpen || editing) return // dialogs handle their own keys
+    if (settingsOpen || editing || exporting || arranging) return // dialogs handle their own keys
     if (reviewing !== null) {
       if (e.key === 'Escape') setReviewing(null)
       return
@@ -554,6 +563,27 @@ export default function Reader({ doc, onDocumentChanged, onClose }: Props): Reac
     onClose()
   }
 
+  /** Saves a new arrangement of pages. False if the reader thought better of it. */
+  async function applyPages(plan: PageSource[], removed: number[]): Promise<boolean> {
+    await notes.flush()
+    const marked = new Set((await window.reader.listMarks(doc.id)).map((m) => m.page))
+    const lost = removed.filter(
+      (p) => marked.has(p) || bookmarks.some((b) => b.page === p) || notes.notes.some((n) => n.page === p)
+    )
+    if (
+      lost.length &&
+      !window.confirm(
+        `${lost.length === 1 ? `Page ${lost[0]} has` : `Pages ${lost.join(', ')} have`} notes, marks or bookmarks. Remove anyway? Highlights, drawings and bookmarks there are deleted. Notes are kept as notes on the whole book.`
+      )
+    ) {
+      return false
+    }
+    await window.reader.applyPages(doc.id, plan)
+    rearranged.current = true
+    await onReload()
+    return true
+  }
+
   // ---- menu bar ----
   useEffect(() => {
     window.reader.setMenuState({ hasBook: true, hasPageNumbers: !isEpub, isEpub, tidy, continuous })
@@ -568,6 +598,12 @@ export default function Reader({ doc, onDocumentChanged, onClose }: Props): Reac
     if (command === 'toggle-sidebar') setSidebar(!sidebarOpen)
     else if (command === 'open-settings') setSettingsOpen(true)
     else if (command === 'edit-contents') setEditing(true)
+    else if (command === 'export-book') {
+      void notes.flush()
+      setExporting(true)
+    } else if (command === 'arrange-pages') {
+      if (!isEpub && !loadError && pageCount > 0 && (doc.format === 'images' || pdf)) setArranging(true)
+    }
     else if (command === 'remove-book') void removeBook()
     else if (command === 'toggle-continuous') {
       remember('continuous', continuous ? 'off' : 'on')
@@ -978,6 +1014,12 @@ export default function Reader({ doc, onDocumentChanged, onClose }: Props): Reac
         />
       )}
 
+      {exporting && (
+        <ExportDialog doc={doc} pdf={pdf} book={book} pageCount={pageCount} tidy={tidy} onClose={() => setExporting(false)} />
+      )}
+      {arranging && (
+        <PagesDialog doc={doc} pdf={pdf} pageCount={pageCount} onApply={applyPages} onClose={() => setArranging(false)} />
+      )}
       {editing && (
         <ContentsEditor
           format={doc.format}

@@ -14,6 +14,8 @@ No server, no network: the app blocks every non-local request.
 - Back up and restore (File menu or the library screen): everything, or only notes and marks. Restoring adds to
   what you have and removes nothing.
 - Review sheet (Ctrl+E): your notes, gathered by chapter, for one chapter or the whole book; can be exported.
+- File > Export Book: a copy as PDF or JPG pictures (EPUB: PDF), with or without highlights, drawings and cover boxes.
+- Edit > Add or Arrange Pages (PDF and picture books): add JPGs or PDFs, move and remove pages; notes and marks follow.
 - Find in book (Ctrl+F): every match listed with its page; scanned pages and photos have no text to search.
 - Bookmarks (Ctrl+D) and per-chapter progress (to read, read, reviewed), shown with the table of contents.
 - View > Tidy Layout breaks up EPUB text that arrived as one solid block (common in scanned books). It only
