@@ -14,6 +14,11 @@ import type { PDFDocumentProxy } from './pdf'
 import { openEpub } from './epub'
 import type { EpubBook } from './epub'
 import EpubView from './EpubView'
+import EpubSection from './EpubSection'
+import Flow from './Flow'
+import type { FlowHandle } from './Flow'
+import FlowPages from './FlowPages'
+import { percentOf } from '@shared/place'
 import type { EpubHandle, Target } from './EpubView'
 import { ImagePage, PdfPage } from './PagedView'
 import type { Zoom } from './PagedView'
@@ -68,7 +73,11 @@ export default function Reader({ doc, onDocumentChanged, onClose }: Props): Reac
     fraction: doc.lastFraction,
     tick: 0
   })
-  const page = target.page
+  // continuous scrolling is the normal way to read; the page you are on then follows the scrolling
+  const [continuous, setContinuous] = useState(() => remembered('continuous', 'on') === 'on')
+  const [at, setAt] = useState(target.page)
+  const page = continuous ? at : target.page
+  const flowRef = useRef<FlowHandle>(null)
   const [pageInput, setPageInput] = useState(String(page))
   const [position, setPosition] = useState<{ fraction: number; passed: string[] }>({
     fraction: doc.lastFraction,
@@ -168,7 +177,7 @@ export default function Reader({ doc, onDocumentChanged, onClose }: Props): Reac
 
   // ---- remember where we were ----
   const place = useRef({ lastPage: page, lastFraction: position.fraction })
-  place.current = { lastPage: page, lastFraction: isEpub ? position.fraction : 0 }
+  place.current = { lastPage: page, lastFraction: isEpub || continuous ? position.fraction : 0 }
   const savePlace = useCallback(() => {
     // a removed book has nothing left to save to
     void window.reader.updateDocument(doc.id, place.current).catch(() => undefined)
@@ -187,8 +196,8 @@ export default function Reader({ doc, onDocumentChanged, onClose }: Props): Reac
 
   useEffect(() => {
     setPageInput(String(page))
-    viewerRef.current?.scrollTo({ top: 0 })
-  }, [page])
+    if (!continuous) viewerRef.current?.scrollTo({ top: 0 })
+  }, [page]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const goTo = useCallback(
     (n: number, anchor = '', fraction = 0, block = -1) => {
@@ -196,13 +205,14 @@ export default function Reader({ doc, onDocumentChanged, onClose }: Props): Reac
       const max = pageCount > 0 ? pageCount : n
       const next = Math.min(Math.max(Math.round(n), 1), max)
       setTarget((t) => ({ page: next, anchor, fraction, block, tick: t.tick + 1 }))
+      setAt(next)
       setPosition({ fraction, passed: [] })
     },
     [pageCount]
   )
 
   const turn = (direction: 1 | -1): void => {
-    if (isEpub) epubRef.current?.turn(direction)
+    if (isEpub && !continuous) epubRef.current?.turn(direction)
     else if (page + direction >= 1 && page + direction <= pageCount) goTo(page + direction)
   }
 
@@ -221,12 +231,14 @@ export default function Reader({ doc, onDocumentChanged, onClose }: Props): Reac
     }, 30)
   }
 
+  const topBlock = (): number => (continuous ? flowRef.current?.topBlock() : epubRef.current?.topBlock()) ?? -1
+
   // ---- notes ----
   function newNote(): void {
     void notes.add({
       page,
       fraction: isEpub ? position.fraction : 0,
-      block: isEpub ? (epubRef.current?.topBlock() ?? -1) : -1,
+      block: isEpub ? topBlock() : -1,
       anchors: isEpub ? position.passed : []
     })
   }
@@ -260,7 +272,7 @@ export default function Reader({ doc, onDocumentChanged, onClose }: Props): Reac
         await window.reader.addBookmark(doc.id, {
           page,
           fraction: isEpub ? position.fraction : 0,
-          block: isEpub ? (epubRef.current?.topBlock() ?? -1) : -1,
+          block: isEpub ? topBlock() : -1,
           anchors: isEpub ? position.passed : []
         })
       }
@@ -347,13 +359,28 @@ export default function Reader({ doc, onDocumentChanged, onClose }: Props): Reac
     const key = e.key.toLowerCase()
     if ((e.ctrlKey || e.metaKey) && (key === 'z' || key === 'y') && toolsVisible) {
       e.preventDefault()
-      if (key === 'y' || e.shiftKey) marks.redo(page)
-      else marks.undo(page)
+      if (key === 'y' || e.shiftKey) redoMark()
+      else undoMark()
       return
     }
     if (e.key === 'Escape') return setTool('none')
     if (e.ctrlKey || e.metaKey || e.altKey) return
     if (t?.tagName === 'BUTTON' && e.key === ' ') return
+    if (continuous) {
+      // up and down scroll; left and right go from page to page
+      const flow = flowRef.current
+      if (e.key === 'ArrowDown') flow?.scrollBy(60)
+      else if (e.key === 'ArrowUp') flow?.scrollBy(-60)
+      else if (e.key === 'PageDown' || (e.key === ' ' && !e.shiftKey)) flow?.scrollByScreen(1)
+      else if (e.key === 'PageUp' || e.key === ' ') flow?.scrollByScreen(-1)
+      else if (e.key === 'ArrowRight') goTo(page + 1)
+      else if (e.key === 'ArrowLeft') goTo(page - 1)
+      else if (e.key === 'Home') goTo(1)
+      else if (e.key === 'End') goTo(pageCount, '', 1)
+      else return
+      e.preventDefault()
+      return
+    }
     const forward = e.key === 'ArrowRight' || e.key === 'PageDown' || (isEpub && e.key === ' ' && !e.shiftKey)
     const back = e.key === 'ArrowLeft' || e.key === 'PageUp' || (isEpub && e.key === ' ' && e.shiftKey)
     if (forward || back) {
@@ -375,9 +402,11 @@ export default function Reader({ doc, onDocumentChanged, onClose }: Props): Reac
     if (!toolsVisible) setTool('none')
   }, [toolsVisible])
   // covers go back on when you leave a page
-  useEffect(() => setPeeked(new Set()), [page])
+  useEffect(() => {
+    if (!continuous) setPeeked(new Set()) // when scrolling, both pages can be in view
+  }, [page]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const marking: MarkProps = {
+  const markingFor = (page: number): MarkProps => ({
     marks: marks.get(page),
     tool,
     color,
@@ -397,6 +426,17 @@ export default function Reader({ doc, onDocumentChanged, onClose }: Props): Reac
         setCoversHidden(false)
       }
     }
+  })
+  const marking = markingFor(page)
+
+  // while scrolling, undo takes back your latest mark wherever it is
+  const undoPage = continuous ? marks.lastChanged() : page
+  const redoPage = continuous ? marks.lastUndone() : page
+  function undoMark(): void {
+    if (undoPage) marks.undo(undoPage)
+  }
+  function redoMark(): void {
+    if (redoPage) marks.redo(redoPage)
   }
 
   async function exportNotes(kind: ExportKind, scope?: string): Promise<void> {
@@ -424,10 +464,7 @@ export default function Reader({ doc, onDocumentChanged, onClose }: Props): Reac
     [sections, page, position.passed, doc.pageOffset, isEpub]
   )
 
-  const anchors = useMemo(
-    () => sections.filter((s) => s.anchor && pageOf(s) === page).map((s) => s.anchor),
-    [sections, page, pageOf]
-  )
+  const anchorsFor = (n: number): string[] => sections.filter((s) => s.anchor && pageOf(s) === n).map((s) => s.anchor)
 
   // open the groups around the current entry as the page changes, and scroll it into view
   useEffect(() => {
@@ -469,10 +506,10 @@ export default function Reader({ doc, onDocumentChanged, onClose }: Props): Reac
 
   // ---- menu bar ----
   useEffect(() => {
-    window.reader.setMenuState({ hasBook: true, hasPageNumbers: !isEpub, isEpub, tidy })
-  }, [isEpub, tidy])
+    window.reader.setMenuState({ hasBook: true, hasPageNumbers: !isEpub, isEpub, tidy, continuous })
+  }, [isEpub, tidy, continuous])
   useEffect(
-    () => () => window.reader.setMenuState({ hasBook: false, hasPageNumbers: false, isEpub: false, tidy: false }),
+    () => () => window.reader.setMenuState({ hasBook: false, hasPageNumbers: false, isEpub: false, tidy: false, continuous: true }),
     []
   )
 
@@ -482,7 +519,11 @@ export default function Reader({ doc, onDocumentChanged, onClose }: Props): Reac
     else if (command === 'open-settings') setSettingsOpen(true)
     else if (command === 'edit-contents') setEditing(true)
     else if (command === 'remove-book') void removeBook()
-    else if (command === 'toggle-tidy') {
+    else if (command === 'toggle-continuous') {
+      remember('continuous', continuous ? 'off' : 'on')
+      setContinuous(!continuous)
+      goTo(page, '', position.fraction) // stay where you are
+    } else if (command === 'toggle-tidy') {
       remember(`tidy:${doc.id}`, tidy ? 'off' : 'on')
       setTidy(!tidy)
     } else if (command === 'export-docx') void exportNotes('docx')
@@ -517,8 +558,8 @@ export default function Reader({ doc, onDocumentChanged, onClose }: Props): Reac
     remember('fontScale', '100')
   }
 
-  const atStart = page <= 1 && (!isEpub || position.fraction <= 0.001)
-  const atEnd = pageCount > 0 && page >= pageCount && (!isEpub || position.fraction >= 0.999)
+  const atStart = page <= 1 && (!isEpub || continuous || position.fraction <= 0.001)
+  const atEnd = pageCount > 0 && page >= pageCount && (!isEpub || continuous || position.fraction >= 0.999)
   const printedPage = page - doc.pageOffset
 
   return (
@@ -560,8 +601,8 @@ export default function Reader({ doc, onDocumentChanged, onClose }: Props): Reac
                 tool={tool}
                 color={color}
                 coversHidden={coversHidden}
-                canUndo={marks.canUndo(page)}
-                canRedo={marks.canRedo(page)}
+                canUndo={!!undoPage && marks.canUndo(undoPage)}
+                canRedo={!!redoPage && marks.canRedo(redoPage)}
                 onTool={setTool}
                 onColor={(c) => {
                   setColor(c)
@@ -571,8 +612,8 @@ export default function Reader({ doc, onDocumentChanged, onClose }: Props): Reac
                   setCoversHidden((h) => !h)
                   setPeeked(new Set())
                 }}
-                onUndo={() => marks.undo(page)}
-                onRedo={() => marks.redo(page)}
+                onUndo={undoMark}
+                onRedo={redoMark}
               />
             }
           />
@@ -723,7 +764,7 @@ export default function Reader({ doc, onDocumentChanged, onClose }: Props): Reac
           <button className="secondary small" onClick={() => turn(1)} disabled={atEnd} aria-label="Next page">
             Next ›
           </button>
-          {isEpub && <span className="muted">{Math.round(position.fraction * 100)}%</span>}
+          {isEpub && <span className="muted">{percentOf(position.fraction)}%</span>}
           {!isEpub && doc.pageOffset !== 0 && printedPage >= 1 && <span className="muted">(book p. {printedPage})</span>}
           <span className="spacer" />
           <button
@@ -757,20 +798,68 @@ export default function Reader({ doc, onDocumentChanged, onClose }: Props): Reac
           </div>
         )}
 
-        <div className={`viewer${isEpub ? ' epub' : ''}`} ref={viewerRef}>
+        <div className={`viewer${isEpub ? (continuous ? ' epub-flow' : ' epub') : ''}`} ref={viewerRef}>
           {loadError && <p className="error pad">Could not open this book: {loadError}</p>}
           {!loadError && ((doc.format === 'pdf' && !pdf) || (isEpub && !book)) && <p className="muted pad">Opening…</p>}
-          {pdf && <PdfPage pdf={pdf} page={page} zoom={zoom} viewerWidth={viewerWidth} onError={setLoadError} marking={marking} />}
-          {doc.format === 'images' && (
+          {continuous && !isEpub && pageCount > 0 && (doc.format === 'images' || pdf) && (
+            <FlowPages
+              ref={flowRef}
+              pdf={pdf}
+              docId={doc.id}
+              count={pageCount}
+              zoom={zoom}
+              viewerWidth={viewerWidth}
+              viewer={viewerRef}
+              target={target}
+              onError={setLoadError}
+              markingFor={markingFor}
+              onPosition={(n, fraction) => {
+                setAt(n)
+                setPosition((p) => (p.fraction === fraction && p.passed.length === 0 ? p : { fraction, passed: [] }))
+              }}
+            />
+          )}
+          {!continuous && pdf && <PdfPage pdf={pdf} page={page} zoom={zoom} viewerWidth={viewerWidth} onError={setLoadError} marking={marking} />}
+          {!continuous && doc.format === 'images' && (
             <ImagePage docId={doc.id} page={page} zoom={zoom} viewerWidth={viewerWidth} onError={setLoadError} marking={marking} />
           )}
-          {book && (
+          {continuous && book && (
+            <Flow
+              ref={flowRef}
+              count={book.chapters.length}
+              viewer={viewerRef}
+              target={target}
+              layoutKey={`${fontScale}:${tidy}:${viewerWidth}`}
+              estimate={() => 700}
+              onPosition={(n, fraction, passed) => {
+                setAt(n)
+                setPosition((p) =>
+                  p.fraction === fraction && p.passed.join('\n') === passed.join('\n') ? p : { fraction, passed }
+                )
+              }}
+            >
+              {(n, slot) => (
+                <EpubSection
+                  book={book}
+                  index={n - 1}
+                  fontScale={fontScale}
+                  anchors={anchorsFor(n)}
+                  marking={markingFor(n)}
+                  tidy={tidy}
+                  slot={slot}
+                  onGo={goTo}
+                  onKey={onKey}
+                />
+              )}
+            </Flow>
+          )}
+          {!continuous && book && (
             <EpubView
               ref={epubRef}
               book={book}
               target={target}
               fontScale={fontScale}
-              anchors={anchors}
+              anchors={anchorsFor(page)}
               onPosition={(fraction, passed) =>
                 setPosition((p) =>
                   p.fraction === fraction && p.passed.join('\n') === passed.join('\n') ? p : { fraction, passed }

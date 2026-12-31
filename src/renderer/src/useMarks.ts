@@ -12,6 +12,8 @@ export function useMarks(docId: number, onError: (message: string) => void) {
   const [pages, setPages] = useState<Map<number, PageMarks>>(new Map())
   const latest = useRef(pages)
   const history = useRef(new Map<number, History>())
+  /** The pages changed, oldest first, so undo can follow you across a scrolling book */
+  const order = useRef<{ undo: number[]; redo: number[] }>({ undo: [], redo: [] })
 
   useEffect(() => {
     void window.reader.listMarks(docId).then((list) => {
@@ -49,6 +51,8 @@ export function useMarks(docId: number, onError: (message: string) => void) {
       const h = historyOf(page)
       h.undo = [...h.undo.slice(-99), before]
       h.redo = []
+      order.current.undo.push(page)
+      order.current.redo = order.current.redo.filter((p) => p !== page)
       save(page, after)
     },
     [save]
@@ -59,7 +63,11 @@ export function useMarks(docId: number, onError: (message: string) => void) {
       const h = historyOf(page)
       const next = h[from].pop()
       if (!next) return
-      h[from === 'undo' ? 'redo' : 'undo'].push(get(page))
+      const to = from === 'undo' ? 'redo' : 'undo'
+      h[to].push(get(page))
+      const at = order.current[from].lastIndexOf(page)
+      if (at >= 0) order.current[from].splice(at, 1)
+      order.current[to].push(page)
       save(page, next)
     },
     [get, save]
@@ -71,6 +79,9 @@ export function useMarks(docId: number, onError: (message: string) => void) {
     commit,
     undo: (page: number) => step(page, 'undo'),
     redo: (page: number) => step(page, 'redo'),
+    /** The page changed most recently, or undone most recently */
+    lastChanged: () => order.current.undo.at(-1),
+    lastUndone: () => order.current.redo.at(-1),
     canUndo: (page: number) => (history.current.get(page)?.undo.length ?? 0) > 0,
     canRedo: (page: number) => (history.current.get(page)?.redo.length ?? 0) > 0,
     /** Changes whenever any mark does */

@@ -8,6 +8,7 @@ No server, no network: the app blocks every non-local request.
 - Table of contents: read from the PDF or EPUB, or typed/pasted in by you. Collapsible and searchable.
 - Notes linked to the page you wrote them on, grouped by chapter and searchable, with headings, bold, italic,
   underline, bullet, numbered and check lists, and indents. Export to Word or plain text (File menu).
+- Continuous scrolling through every format; View > Continuous Scrolling switches to one page at a time.
 - Books folder: choose a folder and new PDFs, EPUBs and JPGs in it appear in the library. A subfolder of JPGs
   becomes one book. The app never changes or deletes files there.
 - Back up and restore (File menu or the library screen): everything, or only notes and marks. Restoring adds to

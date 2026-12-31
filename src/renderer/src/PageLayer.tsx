@@ -75,7 +75,7 @@ export default function PageLayer(props: PageSurface & MarkProps): React.JSX.Ele
       const at = selectedOffsets(textRoot, selection)
       if (!at) return
       onCommit(now, { ...now, text: addRange(now.text, 'highlight', c, at[0], at[1]) })
-      selection?.removeAllRanges()
+      setTimeout(() => selection?.removeAllRanges())
     }
     window.addEventListener('mouseup', up)
     return () => window.removeEventListener('mouseup', up)

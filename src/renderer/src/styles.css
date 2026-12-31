@@ -389,3 +389,11 @@ img.page-canvas { height: auto; }
 .library-tools p { margin: 4px 0; }
 .folder-path { overflow-wrap: anywhere; }
 button.book-main:disabled { opacity: 0.55; }
+
+/* ---------- continuous scrolling ---------- */
+.flow { display: flex; flex-direction: column; gap: 14px; min-width: 100%; width: max-content; }
+.flow-page { display: flex; justify-content: center; align-items: flex-start; flex: none; }
+.viewer.epub-flow { padding: 0; overflow: auto; background: var(--bg); }
+.viewer.epub-flow .flow { gap: 0; width: auto; }
+.viewer.epub-flow .flow-page { border-bottom: 1px solid var(--border); }
+.epub-section { display: block; width: 100%; border: 0; }

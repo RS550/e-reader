@@ -153,6 +153,7 @@ export type MenuCommand =
   | 'open-settings'
   | 'edit-contents'
   | 'toggle-tidy'
+  | 'toggle-continuous'
   | 'toggle-bookmark'
   | 'review-sheet'
   | 'books-folder'
@@ -173,6 +174,7 @@ export interface MenuState {
   isEpub: boolean
   /** Tidy Layout is on for the open book */
   tidy: boolean
+  continuous: boolean
 }
 
 /** The only calls the renderer is allowed to make. Implemented in main, exposed via preload. */

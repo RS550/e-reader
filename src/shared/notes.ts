@@ -1,4 +1,5 @@
 /** Notes logic shared by the app and the exporter, so both group and order notes the same way */
+import { percentOf } from './place'
 import type { DocumentFormat, Note, NoteNode, Section } from './types'
 
 /** Nested groups are stored in a section's groupName joined with this */
@@ -96,7 +97,7 @@ export function groupNotes(notes: Note[], sections: Section[], pageOffset: numbe
 /** Where a note points, in the reader's words */
 export function placeLabel(note: Note, format: DocumentFormat, pageOffset: number): string {
   if (note.page === null) return 'Whole book'
-  if (format === 'epub') return `Section ${note.page} · ${Math.round(note.fraction * 100)}%`
+  if (format === 'epub') return `Section ${note.page} · ${percentOf(note.fraction)}%`
   const printed = note.page - pageOffset
   return printed >= 1 ? `p. ${printed}` : `file p. ${note.page}`
 }

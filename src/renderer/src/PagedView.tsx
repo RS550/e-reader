@@ -13,14 +13,18 @@ interface Common {
   viewerWidth: number
   onError: (message: string) => void
   marking: MarkProps
+  /** Called once the page is drawn */
+  onReady?: (width: number, height: number) => void
 }
 
-const fitScale = (viewerWidth: number, pageWidth: number): number => Math.max(0.05, (viewerWidth - 40) / pageWidth)
+export const fitScale = (viewerWidth: number, pageWidth: number): number => Math.max(0.05, (viewerWidth - 40) / pageWidth)
 
-export function PdfPage({ pdf, page, zoom, viewerWidth, onError, marking }: Common & { pdf: PDFDocumentProxy }): React.JSX.Element {
+export function PdfPage({ pdf, page, zoom, viewerWidth, onError, marking, onReady }: Common & { pdf: PDFDocumentProxy }): React.JSX.Element {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const textRef = useRef<HTMLDivElement>(null)
   const [surface, setSurface] = useState<(PageSurface & { page: number }) | null>(null)
+  const ready = useRef(onReady)
+  ready.current = onReady
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -57,6 +61,7 @@ export function PdfPage({ pdf, page, zoom, viewerWidth, onError, marking }: Comm
           height: Math.floor(viewport.height),
           textRoot: (container.textContent ?? '').trim() ? container : null
         })
+        ready.current?.(viewport.width, viewport.height)
       } catch (e) {
         if (!isRenderCancelled(e)) onError(e instanceof Error ? e.message : String(e))
       }
@@ -78,8 +83,14 @@ export function PdfPage({ pdf, page, zoom, viewerWidth, onError, marking }: Comm
   )
 }
 
-export function ImagePage({ docId, page, zoom, viewerWidth, onError, marking }: Common & { docId: number }): React.JSX.Element {
+export function ImagePage({ docId, page, zoom, viewerWidth, onError, marking, onReady }: Common & { docId: number }): React.JSX.Element {
   const [image, setImage] = useState<{ url: string; width: number; height: number; page: number } | null>(null)
+
+  const ready = useRef(onReady)
+  ready.current = onReady
+  useEffect(() => {
+    if (image) ready.current?.(image.width, image.height)
+  }, [image])
 
   useEffect(() => {
     let cancelled = false

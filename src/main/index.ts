@@ -7,6 +7,7 @@ import { exportNotes } from './exportNotes'
 import { createBackup, restoreBackup } from './backup'
 import { booksFolder, chooseBooksFolder, scanBooksFolder, stopBooksFolder } from './folder'
 import { addBooks, readDocumentData, removeDocument, hasFile } from './library'
+import { MAX_PLACE } from '../shared/place'
 import { IPC } from '../shared/types'
 import type { DocumentPatch, MenuCommand, MenuState, NewNote, NewSection, NoteNode, PageMarks, NewBookmark } from '../shared/types'
 
@@ -137,7 +138,7 @@ function attachContextMenu(win: BrowserWindow): void {
 
 // ---------- application menu ----------
 
-let menuState: MenuState = { hasBook: false, hasPageNumbers: false, isEpub: false, tidy: false }
+let menuState: MenuState = { hasBook: false, hasPageNumbers: false, isEpub: false, tidy: false, continuous: true }
 
 function sendCommand(command: MenuCommand): void {
   const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
@@ -202,6 +203,13 @@ function buildMenu(): Menu {
         { label: 'Bookmark This Page (Ctrl+D)', enabled: s.hasBook, click: () => sendCommand('toggle-bookmark') },
         { label: 'Review Sheet (Ctrl+E)', enabled: s.hasBook, click: () => sendCommand('review-sheet') },
         {
+          label: 'Continuous Scrolling',
+          type: 'checkbox',
+          enabled: s.hasBook,
+          checked: s.continuous,
+          click: () => sendCommand('toggle-continuous')
+        },
+        {
           label: 'Tidy Layout (EPUB)',
           type: 'checkbox',
           enabled: s.isEpub,
@@ -254,7 +262,7 @@ function validatePatch(input: unknown): DocumentPatch {
   }
   if (p.lastFraction !== undefined) {
     const f = p.lastFraction
-    if (typeof f !== 'number' || !(f >= 0 && f <= 1)) throw new Error('Invalid position')
+    if (typeof f !== 'number' || !(f >= 0 && f <= MAX_PLACE)) throw new Error('Invalid position')
     out.lastFraction = f
   }
   if (p.tocImported !== undefined) out.tocImported = p.tocImported === true
@@ -295,7 +303,7 @@ function validateNote(input: unknown): NewNote {
   if (
     (n.page !== null && (!isInt(n.page) || n.page < 1 || n.page > 100000)) ||
     typeof n.fraction !== 'number' ||
-    !(n.fraction >= 0 && n.fraction <= 1) ||
+    !(n.fraction >= 0 && n.fraction <= MAX_PLACE) ||
     !isInt(n.block) ||
     !Array.isArray(n.anchors) ||
     n.anchors.length > 1000 ||
@@ -402,7 +410,8 @@ function registerIpc(): void {
       hasBook: m.hasBook === true,
       hasPageNumbers: m.hasPageNumbers === true,
       isEpub: m.isEpub === true,
-      tidy: m.tidy === true
+      tidy: m.tidy === true,
+      continuous: m.continuous === true
     }
     if (JSON.stringify(next) === JSON.stringify(menuState)) return
     menuState = next
