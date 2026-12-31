@@ -16,6 +16,7 @@ No server, no network: the app blocks every non-local request.
 - Bookmarks (Ctrl+D) and per-chapter progress (to read, read, reviewed), shown with the table of contents.
 - View > Tidy Layout breaks up EPUB text that arrived as one solid block (common in scanned books). It only
   changes how the page is shown, and is remembered per book. It cannot restore code indentation.
+- Highlighter colours of your own, with saved presets, and coloured text in notes.
 - Highlighter, eraser and cover boxes for studying. Text is highlighted where it can be selected; PDF and JPG
   pages also have freehand, line, rectangle and ellipse tools. EPUB covers attach to text. Click a cover to peek.
 - Select several JPGs together to make one book (ordered by file name: 2 comes before 10).

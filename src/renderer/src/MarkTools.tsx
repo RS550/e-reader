@@ -1,4 +1,5 @@
-import { COLORS } from './marks'
+import ColorChoices from './ColorChoices'
+import { HIGHLIGHTS } from '@shared/colors'
 import type { Tool } from './marks'
 
 interface Props {
@@ -47,17 +48,9 @@ export default function MarkTools(p: Props): React.JSX.Element {
         {button('cover', 'Cover', p.canDraw ? 'drag a box to hide part of the page' : 'drag over text to hide it', icon(<path d="M4 7h16v10H4z" fill="currentColor" />))}
       </div>
       <div className="mark-row">
-        {Object.entries(COLORS).map(([name, value]) => (
-          <button
-            key={name}
-            className={`swatch${p.color === name ? ' on' : ''}`}
-            style={{ background: value }}
-            aria-label={`${name} colour`}
-            aria-pressed={p.color === name}
-            title={name}
-            onClick={() => p.onColor(name)}
-          />
-        ))}
+        <ColorChoices builtIn={HIGHLIGHTS} value={p.color} presetsKey="markPresets" onPick={p.onColor} />
+      </div>
+      <div className="mark-row">
         <span className="spacer" />
         <button onClick={p.onUndo} disabled={!p.canUndo} aria-label="Undo mark" title="Undo (Ctrl+Z)">
           {icon(<path d="M9 7L4 12l5 5M4 12h10a6 6 0 016 6" />)}

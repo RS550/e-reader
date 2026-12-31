@@ -1,8 +1,9 @@
 /** How a note is structured and which keys format it. The editor and the read-only previews share this. */
-import { Extension, generateHTML } from '@tiptap/core'
+import { Extension, Mark, generateHTML } from '@tiptap/core'
 import type { Editor, Extensions, JSONContent } from '@tiptap/core'
 import { TaskItem, TaskList } from '@tiptap/extension-list'
 import StarterKit from '@tiptap/starter-kit'
+import { isHex } from '@shared/colors'
 import { BLOCK_TYPES, MAX_INDENT } from '@shared/notes'
 import type { NoteNode } from '@shared/types'
 
@@ -52,7 +53,25 @@ const Indent = Extension.create({
   }
 })
 
+/** Coloured text. Only plain #rrggbb values are ever written into the page. */
+const TextColor = Mark.create({
+  name: 'textColor',
+  addAttributes() {
+    return {
+      color: {
+        default: null,
+        parseHTML: (el) => el.getAttribute('data-color'),
+        renderHTML: (attrs) =>
+          isHex(attrs.color) ? { 'data-color': attrs.color, style: `color: ${attrs.color}` } : {}
+      }
+    }
+  },
+  parseHTML: () => [{ tag: 'span[data-color]' }],
+  renderHTML: ({ HTMLAttributes }) => ['span', HTMLAttributes, 0]
+})
+
 export const extensions: Extensions = [
+  TextColor,
   StarterKit.configure({ heading: { levels: [1, 2] }, link: false, trailingNode: false }),
   TaskList,
   TaskItem.configure({ nested: true }),

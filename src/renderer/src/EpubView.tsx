@@ -1,6 +1,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef } from 'react'
 import type { EpubBook } from './epub'
-import { COLORS, ERASER_PX, addRange, eraseText, rangeAt, selectedOffsets } from './marks'
+import { ERASER_PX, addRange, eraseText, rangeAt, selectedOffsets } from './marks'
+import { highlightValue } from '@shared/colors'
 import type { MarkProps } from './PageLayer'
 import { applyTidy, removeTidy } from './tidy'
 
@@ -47,9 +48,6 @@ function readerCss(fontScale: number): string {
            line-height: 1.6; overflow-wrap: break-word; color: ${dark ? '#e8e6e3' : '#222'}; background: transparent !important; }
     img, svg { max-width: 100% !important; height: auto; }
     pre { white-space: pre-wrap; }
-    ${Object.entries(COLORS)
-      .map(([name, value]) => `::highlight(hl-${name}) { background-color: ${value}${dark ? '55' : '80'}; }`)
-      .join(' ')}
     ::highlight(cover) { background-color: #6b6f76; color: transparent; }
     ::highlight(peeked) { text-decoration: underline dashed #6b6f76; }
     [data-tidy] { display: block; }
@@ -114,10 +112,22 @@ const EpubView = forwardRef<EpubHandle, Props>(function EpubView(props, ref) {
     const groups = new Map<string, Range[]>()
     for (const m of marks.text) {
       if (m.kind === 'cover' && coversHidden) continue
-      const name = m.kind === 'highlight' ? `hl-${m.color}` : peeked.has(m.id) ? 'peeked' : 'cover'
+      const name = m.kind === 'highlight' ? `hl-${highlightValue(m.color).slice(1)}` : peeked.has(m.id) ? 'peeked' : 'cover'
       const range = rangeAt(doc.body, m.start, m.end)
       if (range) groups.set(name, [...(groups.get(name) ?? []), range])
     }
+    // one style rule for each colour in use
+    let style = doc.getElementById('mark-colors')
+    if (!style) {
+      style = doc.createElement('style')
+      style.id = 'mark-colors'
+      doc.head.appendChild(style)
+    }
+    const alpha = window.matchMedia('(prefers-color-scheme: dark)').matches ? '55' : '80'
+    style.textContent = [...groups.keys()]
+      .filter((name) => name.startsWith('hl-'))
+      .map((name) => `::highlight(${name}) { background-color: #${name.slice(3)}${alpha}; }`)
+      .join(' ')
     win.CSS.highlights.clear()
     for (const [name, ranges] of groups) {
       const highlight = new win.Highlight(...ranges)

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { BackupKind, ImportSummary, LibraryDocument, MenuCommand } from '@shared/types'
 import Library from './Library'
 import Reader from './Reader'
+import { readPresets } from './ColorChoices'
 import { friendlyError } from './util'
 
 function describe(s: ImportSummary): string | null {
@@ -119,7 +120,11 @@ export default function App(): React.JSX.Element {
       if (!result) return null
       // preferences already chosen on this computer are kept
       for (const [key, value] of Object.entries(result.settings)) {
-        if (window.localStorage.getItem(key) === null) window.localStorage.setItem(key, value)
+        if (key === 'markPresets' || key === 'textPresets') {
+          // saved colours are combined rather than one list replacing the other
+          const both = [...readPresets(key), ...(JSON.parse(value) as string[])]
+          window.localStorage.setItem(key, JSON.stringify([...new Set(both)]))
+        } else if (window.localStorage.getItem(key) === null) window.localStorage.setItem(key, value)
       }
       return result.message
     })

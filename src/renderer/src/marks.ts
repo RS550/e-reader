@@ -3,13 +3,6 @@ import type { PageMarks, Stroke, TextMark } from '@shared/types'
 
 export type Tool = 'none' | 'highlight' | 'pen' | 'line' | 'rect' | 'ellipse' | 'erase' | 'cover'
 
-export const COLORS: Record<string, string> = {
-  yellow: '#ffd60a',
-  green: '#4cd964',
-  blue: '#5ac8fa',
-  pink: '#ff6b9d'
-}
-
 /** Thickness of a freehand highlight and of lines and shapes, as fractions of the page width */
 export const PEN_WIDTH = 0.022
 export const LINE_WIDTH = 0.006

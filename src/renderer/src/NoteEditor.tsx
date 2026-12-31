@@ -1,6 +1,9 @@
+import { useState } from 'react'
 import { EditorContent, useEditor, useEditorState } from '@tiptap/react'
 import type { Editor, JSONContent } from '@tiptap/core'
 import { extensions, indent } from './editor'
+import ColorChoices from './ColorChoices'
+import { TEXT_COLORS, isHex } from '@shared/colors'
 import type { NoteNode } from '@shared/types'
 
 interface Props {
@@ -41,7 +44,19 @@ export default function NoteEditor({ content, onChange }: Props): React.JSX.Elem
     editor,
     selector: ({ editor: e }) => TOOLS.map((t) => (e && t.active ? t.active(e) : false))
   })
+  const [picking, setPicking] = useState(false)
+  const current = useEditorState({
+    editor,
+    selector: ({ editor: e }) => (e?.getAttributes('textColor').color as string | undefined) ?? ''
+  })
   if (!editor) return null
+
+  // built-in colours are picked by name, but stored in the note as their value
+  const named = Object.entries(TEXT_COLORS).find(([, value]) => value === current)?.[0]
+  const colour = (choice: string): void => {
+    const value = TEXT_COLORS[choice] ?? choice
+    if (isHex(value)) editor.chain().focus().setMark('textColor', { color: value }).run()
+  }
 
   return (
     <div className="note-editor">
@@ -59,7 +74,31 @@ export default function NoteEditor({ content, onChange }: Props): React.JSX.Elem
             {t.label}
           </button>
         ))}
+        <button
+          className={picking ? 'on' : ''}
+          title="Text colour"
+          aria-label="Text colour"
+          aria-expanded={picking}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => setPicking(!picking)}
+        >
+          <span className="text-colour-a" style={{ borderBottomColor: current || 'currentColor' }}>
+            A
+          </span>
+        </button>
       </div>
+      {picking && (
+        <div className="mark-row text-colours" role="group" aria-label="Text colours">
+          <button
+            className="preset"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => editor.chain().focus().unsetMark('textColor').run()}
+          >
+            Default
+          </button>
+          <ColorChoices builtIn={TEXT_COLORS} value={named ?? current} presetsKey="textPresets" onPick={colour} />
+        </div>
+      )}
       <EditorContent editor={editor} />
     </div>
   )

@@ -2,7 +2,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CoverBox, PageMarks, Stroke, TextMark } from '@shared/types'
 import {
-  COLORS,
   ERASER_PX,
   LINE_WIDTH,
   PEN_WIDTH,
@@ -15,6 +14,7 @@ import {
   shapePoints
 } from './marks'
 import type { Tool } from './marks'
+import { highlightValue } from '@shared/colors'
 
 export interface PageSurface {
   width: number
@@ -169,12 +169,12 @@ export default function PageLayer(props: PageSurface & MarkProps): React.JSX.Ele
     >
       {textRects
         .filter((t) => t.mark.kind === 'highlight')
-        .map((t) => t.rects.map((r, i) => <rect key={`${t.mark.id}-${i}`} className="text-highlight" x={r.x} y={r.y} width={r.w} height={r.h} fill={COLORS[t.mark.color]} />))}
+        .map((t) => t.rects.map((r, i) => <rect key={`${t.mark.id}-${i}`} className="text-highlight" x={r.x} y={r.y} width={r.w} height={r.h} fill={highlightValue(t.mark.color)} />))}
       {marks.strokes.map((s) => (
-        <polyline key={s.id} className="stroke" points={line(s.points)} stroke={COLORS[s.color]} strokeWidth={s.width * width} />
+        <polyline key={s.id} className="stroke" points={line(s.points)} stroke={highlightValue(s.color)} strokeWidth={s.width * width} />
       ))}
       {draft && 'points' in draft && (
-        <polyline className="stroke" points={line(draft.points)} stroke={COLORS[color]} strokeWidth={draft.width * width} />
+        <polyline className="stroke" points={line(draft.points)} stroke={highlightValue(color)} strokeWidth={draft.width * width} />
       )}
       {!coversHidden &&
         marks.covers.map((c: CoverBox) => (

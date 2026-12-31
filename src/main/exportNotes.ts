@@ -4,6 +4,7 @@ import { AlignmentType, Document, HeadingLevel, LevelFormat, Packer, Paragraph, 
 import type { ReaderDb } from './db/database'
 import { groupNotes, inScope, placeLabel } from '../shared/notes'
 import type { NoteGroup } from '../shared/notes'
+import { isHex } from '../shared/colors'
 import type { ExportKind, LibraryDocument, NoteNode } from '../shared/types'
 
 /** One line of a note, with what is needed to lay it out */
@@ -66,7 +67,9 @@ function runs(node: NoteNode): TextRun[] {
   return (node.content ?? []).map((c) => {
     if (c.type === 'hardBreak') return new TextRun({ break: 1 })
     const has = (type: string): boolean => !!c.marks?.some((m) => m.type === type)
+    const color = c.marks?.find((m) => m.type === 'textColor')?.attrs?.color
     return new TextRun({
+      color: isHex(color) ? color.slice(1) : undefined,
       text: c.text ?? '',
       bold: has('bold'),
       italics: has('italic'),
