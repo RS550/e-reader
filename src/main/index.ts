@@ -6,7 +6,7 @@ import { ReaderDb } from './db/database'
 import { exportNotes } from './exportNotes'
 import { addBooks, readDocumentData, removeDocument } from './library'
 import { IPC } from '../shared/types'
-import type { DocumentPatch, MenuCommand, MenuState, NewNote, NewSection, NoteNode } from '../shared/types'
+import type { DocumentPatch, MenuCommand, MenuState, NewNote, NewSection, NoteNode, PageMarks } from '../shared/types'
 
 let db: ReaderDb
 
@@ -154,6 +154,15 @@ function buildMenu(): Menu {
         { label: 'Add Books…', accelerator: 'CmdOrCtrl+O', click: () => sendCommand('add-books') },
         { label: 'Library', accelerator: 'CmdOrCtrl+L', enabled: s.hasBook, click: () => sendCommand('show-library') },
         { type: 'separator' },
+        {
+          label: 'Export Notes',
+          enabled: s.hasBook,
+          submenu: [
+            { label: 'Word Document…', enabled: s.hasBook, click: () => sendCommand('export-docx') },
+            { label: 'Text File…', enabled: s.hasBook, click: () => sendCommand('export-txt') }
+          ]
+        },
+        { type: 'separator' },
         { label: 'Remove This Book…', enabled: s.hasBook, click: () => sendCommand('remove-book') },
         { type: 'separator' },
         isMac ? { role: 'close' } : { role: 'quit' }
@@ -276,7 +285,29 @@ function validateNote(input: unknown): NewNote {
   return { page: n.page, fraction: n.fraction, block: n.block, anchors: n.anchors, content: validateContent(n.content) }
 }
 
+function validateMarks(input: unknown): PageMarks {
+  const m = input as Partial<PageMarks> | null
+  if (
+    !m ||
+    !Array.isArray(m.strokes) ||
+    !Array.isArray(m.covers) ||
+    !Array.isArray(m.text) ||
+    JSON.stringify(m).length > 4_000_000
+  ) {
+    throw new Error('There is too much drawn on this page to save.')
+  }
+  return { strokes: m.strokes, covers: m.covers, text: m.text }
+}
+
 function registerIpc(): void {
+  ipcMain.handle(IPC.listMarks, (_e, documentId: unknown) => {
+    if (!isInt(documentId)) throw new Error('Invalid id')
+    return db.listMarks(documentId)
+  })
+  ipcMain.handle(IPC.saveMarks, (_e, documentId: unknown, page: unknown, marks: unknown) => {
+    if (!isInt(documentId) || !isInt(page) || page < 1) throw new Error('Invalid id')
+    db.saveMarks(documentId, page, validateMarks(marks))
+  })
   ipcMain.handle(IPC.listNotes, (_e, documentId: unknown) => {
     if (!isInt(documentId)) throw new Error('Invalid id')
     return db.listNotes(documentId)

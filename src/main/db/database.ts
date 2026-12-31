@@ -8,6 +8,7 @@ import type {
   NewSection,
   Note,
   NoteNode,
+  PageMarks,
   Section
 } from '../../shared/types'
 
@@ -240,6 +241,27 @@ export class ReaderDb {
 
   deleteNote(id: number): void {
     this.db.prepare('DELETE FROM notes WHERE id = ?').run(id)
+  }
+
+  listMarks(documentId: number): { page: number; marks: PageMarks }[] {
+    const rows = this.db.prepare('SELECT page, data FROM marks WHERE document_id = ?').all(documentId)
+    return (rows as unknown as { page: number; data: string }[]).map((r) => ({
+      page: r.page,
+      marks: JSON.parse(r.data) as PageMarks
+    }))
+  }
+
+  saveMarks(documentId: number, page: number, marks: PageMarks): void {
+    if (marks.strokes.length + marks.covers.length + marks.text.length === 0) {
+      this.db.prepare('DELETE FROM marks WHERE document_id = ? AND page = ?').run(documentId, page)
+      return
+    }
+    this.db
+      .prepare(
+        `INSERT INTO marks (document_id, page, data) VALUES (?, ?, ?)
+         ON CONFLICT(document_id, page) DO UPDATE SET data = excluded.data`
+      )
+      .run(documentId, page, JSON.stringify(marks))
   }
 
   getDocument(id: number): LibraryDocument {

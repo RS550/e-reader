@@ -77,6 +77,39 @@ export interface Note extends NewNote {
 
 export type ExportKind = 'docx' | 'txt'
 
+/** A drawn mark. Points are fractions of the page's width and height, so they survive zooming. */
+export interface Stroke {
+  id: string
+  color: string
+  /** Line thickness as a fraction of the page width */
+  width: number
+  points: [number, number][]
+}
+
+/** A cover box dragged over a PDF or JPG page, in the same fractions */
+export interface CoverBox {
+  id: string
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+/** A highlight or cover attached to text, as character positions in the page or EPUB section */
+export interface TextMark {
+  id: string
+  kind: 'highlight' | 'cover'
+  color: string
+  start: number
+  end: number
+}
+
+export interface PageMarks {
+  strokes: Stroke[]
+  covers: CoverBox[]
+  text: TextMark[]
+}
+
 export interface ImportSummary {
   added: number
   /** Files that were already in the library */
@@ -94,6 +127,8 @@ export type MenuCommand =
   | 'focus-search'
   | 'open-settings'
   | 'edit-contents'
+  | 'export-docx'
+  | 'export-txt'
   | 'remove-book'
 
 /** What the page tells the menu bar, so items can be greyed out */
@@ -131,6 +166,10 @@ export interface ReaderApi {
   deleteNote(id: number): Promise<void>
   /** Asks where to save, then writes all of a book's notes. Resolves to the path, or null if cancelled. */
   exportNotes(documentId: number, kind: ExportKind): Promise<string | null>
+
+  listMarks(documentId: number): Promise<{ page: number; marks: PageMarks }[]>
+  /** Replaces everything marked on one page */
+  saveMarks(documentId: number, page: number, marks: PageMarks): Promise<void>
 }
 
 export const IPC = {
@@ -147,5 +186,7 @@ export const IPC = {
   addNote: 'notes:add',
   updateNote: 'notes:update',
   deleteNote: 'notes:delete',
-  exportNotes: 'notes:export'
+  exportNotes: 'notes:export',
+  listMarks: 'marks:list',
+  saveMarks: 'marks:save'
 } as const

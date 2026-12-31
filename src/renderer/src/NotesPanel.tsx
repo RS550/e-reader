@@ -1,10 +1,9 @@
 import { useMemo, useState } from 'react'
 import { groupNotes, placeLabel, plainText } from '@shared/notes'
-import type { ExportKind, LibraryDocument, Note, Section } from '@shared/types'
+import type { LibraryDocument, Note, Section } from '@shared/types'
 import NoteEditor from './NoteEditor'
 import { toHtml, toggleTask } from './editor'
 import { normalize, tokens } from './tocTree'
-import { friendlyError } from './util'
 import type { NotesStore } from './useNotes'
 
 interface Props {
@@ -13,11 +12,12 @@ interface Props {
   store: NotesStore
   onNew: () => void
   onJump: (note: Note) => void
+  /** The highlighter and its companions */
+  tools: React.ReactNode
 }
 
-export default function NotesPanel({ doc, sections, store, onNew, onJump }: Props): React.JSX.Element {
+export default function NotesPanel({ doc, sections, store, onNew, onJump, tools }: Props): React.JSX.Element {
   const [query, setQuery] = useState('')
-  const [message, setMessage] = useState<string | null>(null)
   const { notes, activeId, state } = store
 
   const groups = useMemo(() => {
@@ -34,44 +34,12 @@ export default function NotesPanel({ doc, sections, store, onNew, onJump }: Prop
       .filter((g) => g.notes.length > 0)
   }, [notes, sections, doc.pageOffset, doc.format, query, activeId])
 
-  async function exportAs(kind: ExportKind): Promise<void> {
-    setMessage(null)
-    try {
-      await store.flush()
-      const path = await window.reader.exportNotes(doc.id, kind)
-      if (path) setMessage(`Saved to ${path}`)
-    } catch (e) {
-      setMessage(`Could not export: ${friendlyError(e)}`)
-    }
-  }
-
   return (
     <div className="notes-panel">
-      <div className="notes-actions">
-        <button className="small" onClick={onNew}>
-          + Note on this page
-        </button>
-        <select
-          value=""
-          aria-label="Export notes"
-          disabled={notes.length === 0}
-          onChange={(e) => e.target.value && void exportAs(e.target.value as ExportKind)}
-        >
-          <option value="">Export…</option>
-          <option value="docx">Word document</option>
-          <option value="txt">Text file</option>
-        </select>
-      </div>
-      <input
-        type="search"
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-        onKeyDown={(e) => e.key === 'Escape' && setQuery('')}
-        placeholder="Search notes"
-        aria-label="Search notes"
-        className="notes-search"
-      />
-      {message && <p className="muted notes-message">{message}</p>}
+      {tools}
+      <button className="small new-note" onClick={onNew}>
+        + Note on this page
+      </button>
 
       <div className="notes-list">
         {notes.length === 0 && <p className="muted">No notes yet. Each note remembers the page you write it on.</p>}
@@ -126,6 +94,15 @@ export default function NotesPanel({ doc, sections, store, onNew, onJump }: Prop
         ))}
       </div>
 
+      <input
+        type="search"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        onKeyDown={(e) => e.key === 'Escape' && setQuery('')}
+        placeholder="Search notes"
+        aria-label="Search notes"
+        className="notes-search"
+      />
       <div className={`muted notes-state ${state}`} aria-live="polite">
         {state === 'saving' && 'Saving…'}
         {state === 'saved' && 'Saved'}

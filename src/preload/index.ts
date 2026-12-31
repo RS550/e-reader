@@ -23,7 +23,9 @@ const api: ReaderApi = {
   addNote: (documentId, note) => ipcRenderer.invoke(IPC.addNote, documentId, note),
   updateNote: (id, content) => ipcRenderer.invoke(IPC.updateNote, id, content),
   deleteNote: (id) => ipcRenderer.invoke(IPC.deleteNote, id),
-  exportNotes: (documentId, kind) => ipcRenderer.invoke(IPC.exportNotes, documentId, kind)
+  exportNotes: (documentId, kind) => ipcRenderer.invoke(IPC.exportNotes, documentId, kind),
+  listMarks: (documentId) => ipcRenderer.invoke(IPC.listMarks, documentId),
+  saveMarks: (documentId, page, marks) => ipcRenderer.invoke(IPC.saveMarks, documentId, page, marks)
 }
 
 contextBridge.exposeInMainWorld('reader', api)

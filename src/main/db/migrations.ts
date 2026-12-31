@@ -62,5 +62,15 @@ export const MIGRATIONS: Migration[] = [
     }[]
     for (const d of old) insert.run(d.id, JSON.stringify(fromPlainText(d.notes)))
     // the old column is left as it was, as a backup
-  }
+  },
+
+  // v3: highlights, drawings and cover boxes, one row per marked page
+  `
+  CREATE TABLE marks (
+    document_id INTEGER NOT NULL REFERENCES documents (id) ON DELETE CASCADE,
+    page        INTEGER NOT NULL,
+    data        TEXT    NOT NULL,
+    PRIMARY KEY (document_id, page)
+  );
+  `
 ]

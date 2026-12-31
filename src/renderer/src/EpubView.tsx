@@ -1,5 +1,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef } from 'react'
 import type { EpubBook } from './epub'
+import { COLORS, ERASER_PX, addRange, eraseText, rangeAt, selectedOffsets } from './marks'
+import type { MarkProps } from './PageLayer'
 
 /** Where the reader has asked to go. A new `tick` means "jump again", even to the same place. */
 export interface Target {
@@ -30,6 +32,7 @@ interface Props {
   onKey: (e: KeyboardEvent) => void
   /** Anchors the table of contents points at in this section */
   anchors: string[]
+  marking: MarkProps
 }
 
 /** The reading style: comfortable defaults first, then the few things that must win over the book's own CSS */
@@ -41,6 +44,13 @@ function readerCss(fontScale: number): string {
            line-height: 1.6; overflow-wrap: break-word; color: ${dark ? '#e8e6e3' : '#222'}; background: transparent !important; }
     img, svg { max-width: 100% !important; height: auto; }
     pre { white-space: pre-wrap; }
+    ${Object.entries(COLORS)
+      .map(([name, value]) => `::highlight(hl-${name}) { background-color: ${value}${dark ? '55' : '80'}; }`)
+      .join(' ')}
+    ::highlight(cover) { background-color: #6b6f76; color: transparent; }
+    ::highlight(peeked) { text-decoration: underline dashed #6b6f76; }
+    body.tool-erase { cursor: cell; user-select: none; }
+    body.tool-highlight, body.tool-cover { cursor: text; }
     ${dark ? 'body * { color: inherit !important; background-color: transparent !important; } a[data-section] { color: #6fb1b4 !important; }' : ''}
   `
 }
@@ -82,6 +92,85 @@ const EpubView = forwardRef<EpubHandle, Props>(function EpubView(props, ref) {
     report()
   }
 
+  /** Paints highlights and covers without touching the book's own page structure */
+  function paint(): void {
+    const doc = frame.current?.contentDocument
+    const win = frame.current?.contentWindow as (Window & typeof globalThis) | null
+    if (!doc?.body || !win) return
+    const { marks, coversHidden, peeked, tool } = latest.current.marking
+    doc.body.classList.remove('tool-erase', 'tool-highlight', 'tool-cover')
+    if (tool !== 'none') doc.body.classList.add(`tool-${tool}`)
+
+    const groups = new Map<string, Range[]>()
+    for (const m of marks.text) {
+      if (m.kind === 'cover' && coversHidden) continue
+      const name = m.kind === 'highlight' ? `hl-${m.color}` : peeked.has(m.id) ? 'peeked' : 'cover'
+      const range = rangeAt(doc.body, m.start, m.end)
+      if (range) groups.set(name, [...(groups.get(name) ?? []), range])
+    }
+    win.CSS.highlights.clear()
+    for (const [name, ranges] of groups) {
+      const highlight = new win.Highlight(...ranges)
+      if (name === 'cover') highlight.priority = 1 // hides text even where it is also highlighted
+      win.CSS.highlights.set(name, highlight)
+    }
+  }
+
+  /** The highlighter and cover tools act on a finished selection; the eraser acts as it moves */
+  function watchPointer(doc: Document): void {
+    doc.addEventListener('mouseup', () => {
+      const { tool, marks, color, onCommit } = latest.current.marking
+      if (tool !== 'highlight' && tool !== 'cover') return
+      const selection = doc.getSelection()
+      const at = selectedOffsets(doc.body, selection)
+      if (!at) return
+      onCommit(marks, { ...marks, text: addRange(marks.text, tool, color, at[0], at[1]) })
+      selection?.removeAllRanges()
+    })
+    doc.addEventListener('pointerdown', (e) => {
+      if (latest.current.marking.tool !== 'erase' || e.button !== 0) return
+      e.preventDefault()
+      const before = latest.current.marking.marks
+      let working = before
+      let [x, y] = [e.clientX, e.clientY]
+      const erase = (toX: number, toY: number): void => {
+        const steps = Math.max(1, Math.ceil(Math.hypot(toX - x, toY - y) / ERASER_PX))
+        let text = working.text
+        for (let i = 1; i <= steps; i++) {
+          text = eraseText(doc.body, text, x + ((toX - x) * i) / steps, y + ((toY - y) * i) / steps, ERASER_PX)
+        }
+        ;[x, y] = [toX, toY]
+        if (text !== working.text) {
+          working = { ...working, text }
+          latest.current.marking.onPreview(working)
+        }
+      }
+      erase(x, y)
+      const move = (m: PointerEvent): void => erase(m.clientX, m.clientY)
+      const up = (): void => {
+        doc.removeEventListener('pointermove', move)
+        latest.current.marking.onCommit(before, working)
+      }
+      doc.addEventListener('pointermove', move)
+      doc.addEventListener('pointerup', up, { once: true })
+    })
+  }
+
+  /** A plain click on covered text lifts that cover, and another puts it back */
+  function peekAt(doc: Document, x: number, y: number): boolean {
+    const { tool, marks, coversHidden, onPeek } = latest.current.marking
+    if (tool !== 'none' || coversHidden) return false
+    const hit = marks.text.find(
+      (m) =>
+        m.kind === 'cover' &&
+        Array.from(rangeAt(doc.body, m.start, m.end)?.getClientRects() ?? []).some(
+          (r) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom
+        )
+    )
+    if (hit) onPeek(hit.id)
+    return !!hit
+  }
+
   function onLoad(): void {
     const doc = frame.current?.contentDocument
     if (!doc?.head) return
@@ -92,15 +181,23 @@ const EpubView = forwardRef<EpubHandle, Props>(function EpubView(props, ref) {
     doc.head.appendChild(style)
     doc.addEventListener('scroll', report, { passive: true })
     doc.addEventListener('keydown', (e) => latest.current.onKey(e))
+    watchPointer(doc)
     doc.addEventListener('click', (e) => {
+      if (peekAt(doc, e.clientX, e.clientY)) return e.preventDefault()
       const link = (e.target as Element).closest('a')
       if (!link) return
       e.preventDefault()
+      if (latest.current.marking.tool !== 'none') return // selecting across a link should not follow it
       const section = Number(link.getAttribute('data-section'))
       if (section) latest.current.onGo(section, link.getAttribute('data-anchor') ?? '', 0)
     })
     jump()
+    paint()
   }
+
+  useEffect(() => {
+    if (loadedIndex.current === index) paint()
+  }, [props.marking.marks, props.marking.tool, props.marking.coversHidden, props.marking.peeked]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // a jump within the section that is already showing
   useEffect(() => {

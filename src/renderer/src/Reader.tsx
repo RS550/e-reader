@@ -11,6 +11,10 @@ import type { Zoom } from './PagedView'
 import ContentsEditor from './ContentsEditor'
 import SettingsDialog from './SettingsDialog'
 import NotesPanel from './NotesPanel'
+import MarkTools from './MarkTools'
+import type { MarkProps } from './PageLayer'
+import { useMarks } from './useMarks'
+import type { Tool } from './marks'
 import { sectionAt } from '@shared/notes'
 import { useNotes } from './useNotes'
 import Toc from './Toc'
@@ -66,12 +70,18 @@ export default function Reader({ doc, onDocumentChanged, onClose }: Props): Reac
   const [editing, setEditing] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const notes = useNotes(doc.id)
-  const [sidebarTab, setSidebarTab] = useState<'contents' | 'notes'>('contents')
+  const [sidebarTab, setSidebarTab] = useState<'contents' | 'notes'>('notes')
   const [sidebarOpen, setSidebarOpen] = useState(() => remembered('sidebarOpen', 'true') !== 'false')
   const [query, setQuery] = useState('')
   const [openGroups, setOpenGroups] = useState<Set<string>>(() => new Set())
   const [revealTick, setRevealTick] = useState(0)
   const searchRef = useRef<HTMLInputElement>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+  const marks = useMarks(doc.id, setNotice)
+  const [tool, setTool] = useState<Tool>('none')
+  const [color, setColor] = useState(() => remembered('markColor', 'yellow'))
+  const [coversHidden, setCoversHidden] = useState(false)
+  const [peeked, setPeeked] = useState<Set<string>>(() => new Set())
   const viewerRef = useRef<HTMLDivElement>(null)
   const epubRef = useRef<EpubHandle>(null)
   const [viewerWidth, setViewerWidth] = useState(800)
@@ -245,8 +255,16 @@ export default function Reader({ doc, onDocumentChanged, onClose }: Props): Reac
       e.preventDefault()
       return setSidebar(!sidebarOpen)
     }
-    if (e.ctrlKey || e.metaKey || e.altKey) return
     if (typing) return
+    const key = e.key.toLowerCase()
+    if ((e.ctrlKey || e.metaKey) && (key === 'z' || key === 'y') && toolsVisible) {
+      e.preventDefault()
+      if (key === 'y' || e.shiftKey) marks.redo(page)
+      else marks.undo(page)
+      return
+    }
+    if (e.key === 'Escape') return setTool('none')
+    if (e.ctrlKey || e.metaKey || e.altKey) return
     if (t?.tagName === 'BUTTON' && e.key === ' ') return
     const forward = e.key === 'ArrowRight' || e.key === 'PageDown' || (isEpub && e.key === ' ' && !e.shiftKey)
     const back = e.key === 'ArrowLeft' || e.key === 'PageUp' || (isEpub && e.key === ' ' && e.shiftKey)
@@ -261,6 +279,48 @@ export default function Reader({ doc, onDocumentChanged, onClose }: Props): Reac
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [onKey])
+
+  // ---- highlighter, drawing and covers ----
+  // the tools live in the notes panel, so none stays switched on while that is out of sight
+  const toolsVisible = sidebarOpen && sidebarTab === 'notes'
+  useEffect(() => {
+    if (!toolsVisible) setTool('none')
+  }, [toolsVisible])
+  // covers go back on when you leave a page
+  useEffect(() => setPeeked(new Set()), [page])
+
+  const marking: MarkProps = {
+    marks: marks.get(page),
+    tool,
+    color,
+    coversHidden,
+    peeked,
+    onPeek: (id) =>
+      setPeeked((now) => {
+        const next = new Set(now)
+        if (!next.delete(id)) next.add(id)
+        return next
+      }),
+    onPreview: (m) => marks.preview(page, m),
+    onCommit: (before, after) => {
+      marks.commit(page, before, after)
+      // a cover just made should be seen working
+      if (after.covers.length > before.covers.length || after.text.filter((t) => t.kind === 'cover').length > before.text.filter((t) => t.kind === 'cover').length) {
+        setCoversHidden(false)
+      }
+    }
+  }
+
+  async function exportNotes(kind: 'docx' | 'txt'): Promise<void> {
+    setNotice(null)
+    try {
+      await notes.flush()
+      const path = await window.reader.exportNotes(doc.id, kind)
+      if (path) setNotice(`Notes saved to ${path}`)
+    } catch (e) {
+      setNotice(`Could not export: ${friendlyError(e)}`)
+    }
+  }
 
   // ---- contents: collapsible tree and search ----
   const toks = useMemo(() => tokens(query), [query])
@@ -331,6 +391,8 @@ export default function Reader({ doc, onDocumentChanged, onClose }: Props): Reac
     else if (command === 'open-settings') setSettingsOpen(true)
     else if (command === 'edit-contents') setEditing(true)
     else if (command === 'remove-book') void removeBook()
+    else if (command === 'export-docx') void exportNotes('docx')
+    else if (command === 'export-txt') void exportNotes('txt')
     else if (command === 'focus-search') focusSearch()
   }
   useEffect(() => window.reader.onMenuCommand((c) => menuHandler.current(c)), [])
@@ -377,7 +439,7 @@ export default function Reader({ doc, onDocumentChanged, onClose }: Props): Reac
             onClick={toggleNotes}
             aria-pressed={sidebarTab === 'notes'}
             aria-label="Notes"
-            title="Notes"
+            title={sidebarTab === 'notes' ? 'Show contents' : 'Show notes'}
           >
             <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
               <path
@@ -389,7 +451,34 @@ export default function Reader({ doc, onDocumentChanged, onClose }: Props): Reac
         </div>
 
         {sidebarTab === 'notes' ? (
-          <NotesPanel doc={doc} sections={sections} store={notes} onNew={newNote} onJump={jumpToNote} />
+          <NotesPanel
+            doc={doc}
+            sections={sections}
+            store={notes}
+            onNew={newNote}
+            onJump={jumpToNote}
+            tools={
+              <MarkTools
+                canDraw={!isEpub}
+                tool={tool}
+                color={color}
+                coversHidden={coversHidden}
+                canUndo={marks.canUndo(page)}
+                canRedo={marks.canRedo(page)}
+                onTool={setTool}
+                onColor={(c) => {
+                  setColor(c)
+                  remember('markColor', c)
+                }}
+                onToggleCovers={() => {
+                  setCoversHidden((h) => !h)
+                  setPeeked(new Set())
+                }}
+                onUndo={() => marks.undo(page)}
+                onRedo={() => marks.redo(page)}
+              />
+            }
+          />
         ) : (
           <>
             <div className="search">
@@ -492,12 +581,21 @@ export default function Reader({ doc, onDocumentChanged, onClose }: Props): Reac
           </button>
         </div>
 
+        {notice && (
+          <div className="notice" role="status">
+            <span>{notice}</span>
+            <button className="link" onClick={() => setNotice(null)}>
+              Dismiss
+            </button>
+          </div>
+        )}
+
         <div className={`viewer${isEpub ? ' epub' : ''}`} ref={viewerRef}>
           {loadError && <p className="error pad">Could not open this book: {loadError}</p>}
           {!loadError && ((doc.format === 'pdf' && !pdf) || (isEpub && !book)) && <p className="muted pad">Opening…</p>}
-          {pdf && <PdfPage pdf={pdf} page={page} zoom={zoom} viewerWidth={viewerWidth} onError={setLoadError} />}
+          {pdf && <PdfPage pdf={pdf} page={page} zoom={zoom} viewerWidth={viewerWidth} onError={setLoadError} marking={marking} />}
           {doc.format === 'images' && (
-            <ImagePage docId={doc.id} page={page} zoom={zoom} viewerWidth={viewerWidth} onError={setLoadError} />
+            <ImagePage docId={doc.id} page={page} zoom={zoom} viewerWidth={viewerWidth} onError={setLoadError} marking={marking} />
           )}
           {book && (
             <EpubView
@@ -513,6 +611,7 @@ export default function Reader({ doc, onDocumentChanged, onClose }: Props): Reac
               }
               onGo={goTo}
               onKey={onKey}
+              marking={marking}
             />
           )}
         </div>

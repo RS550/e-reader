@@ -7,7 +7,9 @@ No server, no network: the app blocks every non-local request.
 - Library of books. Each one remembers where you were.
 - Table of contents: read from the PDF or EPUB, or typed/pasted in by you. Collapsible and searchable.
 - Notes linked to the page you wrote them on, grouped by chapter and searchable, with headings, bold, italic,
-  underline, bullet, numbered and check lists, and indents. Export to Word or plain text.
+  underline, bullet, numbered and check lists, and indents. Export to Word or plain text (File menu).
+- Highlighter, eraser and cover boxes for studying. Text is highlighted where it can be selected; PDF and JPG
+  pages also have freehand, line, rectangle and ellipse tools. EPUB covers attach to text. Click a cover to peek.
 - Select several JPGs together to make one book (ordered by file name: 2 comes before 10).
 - Page zoom for PDF and JPG, text size for EPUB, light and dark mode.
 - Page-number offset (Settings menu) for books whose printed numbers don't match the file's.
@@ -42,8 +44,8 @@ your books). Back up the folder. Uninstalling does not delete it.
 ## Limits
 - DRM-protected EPUBs and password-protected PDFs can't be opened.
 - EPUB scripts, audio and video are removed; web links are shown as plain text.
-- Text can be selected in EPUBs but not in PDFs.
-- No highlighting or full-text search (search covers the table of contents).
+- Scanned PDF pages and JPGs have no selectable text.
+- No full-text search of books (search covers the table of contents and your notes).
 
 ## Spell check
 English dictionaries (US/UK/CA/AU) are bundled, so spell check in notes works offline.
