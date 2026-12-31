@@ -4,7 +4,9 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, statSync } from 'node
 import { join } from 'node:path'
 import { ReaderDb } from './db/database'
 import { exportNotes } from './exportNotes'
-import { addBooks, readDocumentData, removeDocument } from './library'
+import { createBackup, restoreBackup } from './backup'
+import { booksFolder, chooseBooksFolder, scanBooksFolder, stopBooksFolder } from './folder'
+import { addBooks, readDocumentData, removeDocument, hasFile } from './library'
 import { IPC } from '../shared/types'
 import type { DocumentPatch, MenuCommand, MenuState, NewNote, NewSection, NoteNode, PageMarks, NewBookmark } from '../shared/types'
 
@@ -153,6 +155,16 @@ function buildMenu(): Menu {
       submenu: [
         { label: 'Add Books…', accelerator: 'CmdOrCtrl+O', click: () => sendCommand('add-books') },
         { label: 'Library', accelerator: 'CmdOrCtrl+L', enabled: s.hasBook, click: () => sendCommand('show-library') },
+        { label: 'Books Folder…', click: () => sendCommand('books-folder') },
+        { type: 'separator' },
+        {
+          label: 'Back Up',
+          submenu: [
+            { label: 'Everything, Including Books…', click: () => sendCommand('backup-full') },
+            { label: 'Study Data Only…', click: () => sendCommand('backup-study') }
+          ]
+        },
+        { label: 'Restore from Backup…', click: () => sendCommand('restore-backup') },
         { type: 'separator' },
         {
           label: 'Export Notes',
@@ -356,6 +368,22 @@ function registerIpc(): void {
     if (!isInt(id)) throw new Error('Invalid id')
     db.deleteBookmark(id)
   })
+  ipcMain.handle(IPC.renameBookmark, (_e, id: unknown, label: unknown) => {
+    if (!isInt(id) || typeof label !== 'string') throw new Error('Invalid bookmark')
+    db.renameBookmark(id, label.trim().slice(0, 200))
+  })
+  ipcMain.handle(IPC.getBooksFolder, () => booksFolder(db))
+  ipcMain.handle(IPC.chooseBooksFolder, (e) => chooseBooksFolder(db, BrowserWindow.fromWebContents(e.sender)))
+  ipcMain.handle(IPC.stopBooksFolder, () => stopBooksFolder(db))
+  ipcMain.handle(IPC.scanBooksFolder, () => scanBooksFolder(db))
+  ipcMain.handle(IPC.createBackup, (e, kind: unknown, settings: unknown) => {
+    if (kind !== 'full' && kind !== 'study') throw new Error('Invalid backup request')
+    const clean = Object.fromEntries(
+      Object.entries((settings ?? {}) as object).filter(([, v]) => typeof v === 'string' && v.length < 10000)
+    ) as Record<string, string>
+    return createBackup(db, kind, clean, BrowserWindow.fromWebContents(e.sender))
+  })
+  ipcMain.handle(IPC.restoreBackup, (e) => restoreBackup(db, BrowserWindow.fromWebContents(e.sender)))
   ipcMain.handle(IPC.listProgress, (_e, documentId: unknown) => {
     if (!isInt(documentId)) throw new Error('Invalid id')
     return db.listProgress(documentId)
@@ -381,7 +409,7 @@ function registerIpc(): void {
     Menu.setApplicationMenu(buildMenu())
   })
   ipcMain.handle(IPC.addBooks, (e) => addBooks(db, BrowserWindow.fromWebContents(e.sender)))
-  ipcMain.handle(IPC.listDocuments, () => db.listDocuments())
+  ipcMain.handle(IPC.listDocuments, () => db.listDocuments().map((d) => ({ ...d, missing: !hasFile(db, d.id) })))
   ipcMain.handle(IPC.getDocumentData, (_e, id: unknown, page: unknown) => {
     if (!isInt(id) || (page !== undefined && (!isInt(page) || page < 1))) throw new Error('Invalid id')
     return readDocumentData(db, id, page ?? 1)

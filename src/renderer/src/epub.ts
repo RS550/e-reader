@@ -29,6 +29,30 @@ const MIME: Record<string, string> = {
   woff2: 'font/woff2'
 }
 
+const NAMESPACES: Record<string, string> = {
+  m: 'http://www.w3.org/1998/Math/MathML',
+  mml: 'http://www.w3.org/1998/Math/MathML',
+  math: 'http://www.w3.org/1998/Math/MathML',
+  svg: 'http://www.w3.org/2000/svg'
+}
+
+/** Some books write maths as <m:math>. The page only understands <math>, so the prefixes are taken off. */
+function unprefix(root: Element): void {
+  // innermost first, so each element is rebuilt after its children
+  for (const el of Array.from(root.querySelectorAll('*')).reverse()) {
+    const [first, second] = el.localName.split(':')
+    const prefix = second ? first : el.prefix
+    if (!prefix) continue
+    const namespace = NAMESPACES[prefix.toLowerCase()] ?? el.namespaceURI
+    const plain = el.ownerDocument.createElementNS(namespace, second ?? el.localName)
+    for (const a of Array.from(el.attributes)) {
+      if (!a.name.startsWith('xmlns')) plain.setAttributeNS(a.namespaceURI, a.name, a.value)
+    }
+    plain.append(...Array.from(el.childNodes))
+    el.replaceWith(plain)
+  }
+}
+
 /** Resolves a link written inside `base` to a zip path and an optional #anchor */
 function resolve(base: string, href: string): { path: string; anchor: string } {
   const url = new URL(href, new URL(base.split('/').map(encodeURIComponent).join('/'), 'http://book/'))
@@ -184,6 +208,8 @@ export function openEpub(data: Uint8Array): EpubBook {
         if (v) out.body.setAttribute(name, v)
       }
     }
+
+    unprefix(out.body)
 
     out.body
       .querySelectorAll('script,style,link,meta,base,iframe,frame,object,embed,form,input,button,textarea,select,audio,video,source,noscript')

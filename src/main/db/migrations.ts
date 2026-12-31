@@ -91,5 +91,12 @@ export const MIGRATIONS: Migration[] = [
     status      TEXT    NOT NULL CHECK (status IN ('read', 'reviewed')),
     PRIMARY KEY (document_id, chapter)
   );
+  `,
+
+  // v5: bookmark names, app settings, and which files of the books folder have been dealt with
+  `
+  ALTER TABLE bookmarks ADD COLUMN label TEXT NOT NULL DEFAULT '';
+  CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+  CREATE TABLE folder_files (path TEXT PRIMARY KEY, signature TEXT NOT NULL, document_id INTEGER);
   `
 ]

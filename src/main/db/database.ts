@@ -202,6 +202,8 @@ export class ReaderDb {
   }
 
   deleteDocument(id: number): void {
+    // ids can be reused, so the books folder must forget this one
+    this.db.prepare('UPDATE folder_files SET document_id = NULL WHERE document_id = ?').run(id)
     this.db.prepare('DELETE FROM documents WHERE id = ?').run(id)
   }
 
@@ -277,6 +279,7 @@ export class ReaderDb {
       page: r.page,
       fraction: r.fraction,
       block: r.block,
+      label: r.label,
       anchors: JSON.parse(r.anchors) as string[]
     }))
   }
@@ -285,11 +288,140 @@ export class ReaderDb {
     const info = this.db
       .prepare('INSERT INTO bookmarks (document_id, page, fraction, block, anchors) VALUES (?, ?, ?, ?, ?)')
       .run(documentId, b.page, b.fraction, b.block, JSON.stringify(b.anchors))
-    return { ...b, id: Number(info.lastInsertRowid), documentId }
+    return { ...b, id: Number(info.lastInsertRowid), documentId, label: '' }
   }
 
   deleteBookmark(id: number): void {
     this.db.prepare('DELETE FROM bookmarks WHERE id = ?').run(id)
+  }
+
+  renameBookmark(id: number, label: string): void {
+    this.db.prepare('UPDATE bookmarks SET label = ? WHERE id = ?').run(label, id)
+  }
+
+  getSetting(key: string): string | null {
+    const row = this.db.prepare('SELECT value FROM settings WHERE key = ?').get(key) as { value: string } | undefined
+    return row?.value ?? null
+  }
+
+  setSetting(key: string, value: string | null): void {
+    if (value === null) this.db.prepare('DELETE FROM settings WHERE key = ?').run(key)
+    else this.db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').run(key, value)
+  }
+
+  getFolderFile(path: string): { signature: string; documentId: number | null } | null {
+    const row = this.db.prepare('SELECT signature, document_id FROM folder_files WHERE path = ?').get(path) as
+      | { signature: string; document_id: number | null }
+      | undefined
+    return row ? { signature: row.signature, documentId: row.document_id } : null
+  }
+
+  setFolderFile(path: string, signature: string, documentId: number | null): void {
+    this.db
+      .prepare('INSERT OR REPLACE INTO folder_files (path, signature, document_id) VALUES (?, ?, ?)')
+      .run(path, signature, documentId)
+  }
+
+  forgetFolderFiles(): void {
+    this.db.exec('DELETE FROM folder_files')
+  }
+
+  replaceContent(id: number, checksum: string, pageCount: number): void {
+    this.db.prepare('UPDATE documents SET checksum = ?, page_count = ? WHERE id = ?').run(checksum, pageCount, id)
+  }
+
+  /** A consistent copy of the whole database, for backups */
+  copyTo(path: string): void {
+    this.db.prepare('VACUUM INTO ?').run(path)
+  }
+
+  /**
+   * Adds what a backup's database holds. Books are matched by their contents (checksum). Nothing is removed;
+   * where both have the same note, the more recently edited one wins.
+   */
+  mergeFrom(saved: ReaderDb): { ids: Map<number, number>; books: number; notes: number } {
+    const ids = new Map<number, number>()
+    let books = 0
+    let notes = 0
+    const all = (sql: string, ...values: number[]): Record<string, never>[] =>
+      saved.db.prepare(sql).all(...values) as Record<string, never>[]
+
+    this.transaction(() => {
+      for (const d of all('SELECT * FROM documents') as unknown as DocumentRow[]) {
+        if (!/^[0-9a-f]{64}$/.test(d.checksum)) throw new Error('That backup is damaged.')
+        let here = this.db.prepare('SELECT * FROM documents WHERE checksum = ?').get(d.checksum) as unknown as
+          | DocumentRow
+          | undefined
+        if (!here) {
+          const info = this.db
+            .prepare(
+              `INSERT INTO documents (title, format, file_name, checksum, page_count, page_offset, last_page,
+                 last_fraction, toc_imported, toc_from_book, imported_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?)`
+            )
+            .run(d.title, d.format, d.file_name, d.checksum, d.page_count, d.page_offset, d.last_page, d.last_fraction, d.imported_at)
+          here = this.db.prepare('SELECT * FROM documents WHERE id = ?').get(Number(info.lastInsertRowid)) as unknown as DocumentRow
+          books++
+        }
+        const id = here.id
+        ids.set(d.id, id)
+
+        // contents: take the backup's if there are none here, or if it holds your edits and these are untouched
+        const count = this.db.prepare('SELECT COUNT(*) AS n FROM sections WHERE document_id = ?').get(id) as { n: number }
+        const theirs = all('SELECT * FROM sections WHERE document_id = ? ORDER BY sort_order, id', d.id) as unknown as SectionRow[]
+        if (theirs.length > 0 && (count.n === 0 || (here.toc_from_book === 1 && d.toc_from_book === 0))) {
+          this.db.prepare('DELETE FROM sections WHERE document_id = ?').run(id)
+          const insert = this.db.prepare(
+            'INSERT INTO sections (document_id, title, group_name, printed_page, anchor, sort_order) VALUES (?, ?, ?, ?, ?, ?)'
+          )
+          for (const s of theirs) insert.run(id, s.title, s.group_name, s.printed_page, s.anchor, s.sort_order)
+          this.db
+            .prepare('UPDATE documents SET toc_imported = 1, toc_from_book = ?, page_offset = ? WHERE id = ?')
+            .run(d.toc_from_book, d.page_offset, id)
+        }
+
+        for (const n of all('SELECT * FROM notes WHERE document_id = ?', d.id) as unknown as NoteRow[]) {
+          const same = this.db
+            .prepare('SELECT id, updated_at FROM notes WHERE document_id = ? AND created_at = ? AND page IS ? AND fraction = ?')
+            .get(id, n.created_at, n.page, n.fraction) as { id: number; updated_at: string } | undefined
+          if (!same) {
+            this.db
+              .prepare(
+                `INSERT INTO notes (document_id, page, fraction, block, anchors, content, created_at, updated_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+              )
+              .run(id, n.page, n.fraction, n.block, n.anchors, n.content, n.created_at, n.updated_at)
+            notes++
+          } else if (n.updated_at > same.updated_at) {
+            this.db.prepare('UPDATE notes SET content = ?, updated_at = ? WHERE id = ?').run(n.content, n.updated_at, same.id)
+          }
+        }
+
+        for (const b of saved.listBookmarks(d.id)) {
+          const same = this.listBookmarks(id).some(
+            (o) => o.page === b.page && o.block === b.block && Math.abs(o.fraction - b.fraction) < 0.001
+          )
+          if (!same) this.renameBookmark(this.addBookmark(id, b).id, b.label)
+        }
+
+        const progress = this.db.prepare('INSERT OR IGNORE INTO progress (document_id, chapter, status) VALUES (?, ?, ?)')
+        for (const [chapter, status] of Object.entries(saved.listProgress(d.id))) progress.run(id, chapter, status)
+
+        const current = new Map(this.listMarks(id).map((m) => [m.page, m.marks]))
+        for (const { page, marks } of saved.listMarks(d.id)) {
+          const mine = current.get(page)
+          const union = <T extends { id: string }>(a: T[], b: T[]): T[] => [
+            ...a,
+            ...b.filter((x) => !a.some((y) => y.id === x.id))
+          ]
+          this.saveMarks(id, page, {
+            strokes: union(mine?.strokes ?? [], marks.strokes),
+            covers: union(mine?.covers ?? [], marks.covers),
+            text: union(mine?.text ?? [], marks.text)
+          })
+        }
+      }
+    })
+    return { ids, books, notes }
   }
 
   listProgress(documentId: number): Record<string, ChapterStatus> {

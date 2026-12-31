@@ -17,6 +17,8 @@ export interface LibraryDocument {
   /** The contents' page numbers came from the book itself */
   tocFromBook: boolean
   importedAt: string
+  /** The record is here (restored from a backup) but the book's file is not */
+  missing?: boolean
 }
 
 export interface NewSection {
@@ -85,6 +87,16 @@ export interface NewBookmark extends Omit<NotePlace, 'page'> {
 export interface Bookmark extends NewBookmark {
   id: number
   documentId: number
+  /** A name you gave it; empty to show the chapter */
+  label: string
+}
+
+export type BackupKind = 'full' | 'study'
+
+export interface RestoreResult {
+  message: string
+  /** Display preferences held in the backup */
+  settings: Record<string, string>
 }
 
 /** How far you have got with a chapter. A chapter with no status is still to be read. */
@@ -143,6 +155,10 @@ export type MenuCommand =
   | 'toggle-tidy'
   | 'toggle-bookmark'
   | 'review-sheet'
+  | 'books-folder'
+  | 'backup-full'
+  | 'backup-study'
+  | 'restore-backup'
   | 'export-docx'
   | 'export-txt'
   | 'remove-book'
@@ -190,6 +206,18 @@ export interface ReaderApi {
   listBookmarks(documentId: number): Promise<Bookmark[]>
   addBookmark(documentId: number, place: NewBookmark): Promise<Bookmark>
   deleteBookmark(id: number): Promise<void>
+  renameBookmark(id: number, label: string): Promise<void>
+
+  getBooksFolder(): Promise<string | null>
+  /** Opens a folder picker; resolves to the folder now in use */
+  chooseBooksFolder(): Promise<string | null>
+  stopBooksFolder(): Promise<void>
+  /** Adds whatever is new in the books folder */
+  scanBooksFolder(): Promise<ImportSummary>
+
+  /** Resolves to a message, or null if cancelled */
+  createBackup(kind: BackupKind, settings: Record<string, string>): Promise<string | null>
+  restoreBackup(): Promise<RestoreResult | null>
   /** Chapter keys (see chapterKey) and their status */
   listProgress(documentId: number): Promise<Record<string, ChapterStatus>>
   setProgress(documentId: number, keys: string[], status: ChapterStatus | null): Promise<void>
@@ -219,6 +247,13 @@ export const IPC = {
   listBookmarks: 'bookmarks:list',
   addBookmark: 'bookmarks:add',
   deleteBookmark: 'bookmarks:delete',
+  renameBookmark: 'bookmarks:rename',
+  getBooksFolder: 'folder:get',
+  chooseBooksFolder: 'folder:choose',
+  stopBooksFolder: 'folder:stop',
+  scanBooksFolder: 'folder:scan',
+  createBackup: 'backup:create',
+  restoreBackup: 'backup:restore',
   listProgress: 'progress:list',
   setProgress: 'progress:set'
 } as const

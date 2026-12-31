@@ -1,7 +1,7 @@
 import { app, dialog, BrowserWindow } from 'electron'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync } from 'node:fs'
-import { copyFile, readFile, rm, stat } from 'node:fs/promises'
+import { copyFile, readFile, readdir, rm, stat } from 'node:fs/promises'
 import { basename, dirname, extname, join } from 'node:path'
 import type { ReaderDb } from './db/database'
 import type { DocumentFormat, ImportSummary } from '../shared/types'
@@ -21,7 +21,7 @@ function libraryDir(): string {
  * Books are stored under their checksum, so the renderer can never name a path.
  * PDF and EPUB are single files; an image book is a folder of numbered images.
  */
-function storedPath(checksum: string, format: DocumentFormat): string {
+export function storedPath(checksum: string, format: DocumentFormat): string {
   if (!/^[0-9a-f]{64}$/.test(checksum)) throw new Error('Bad checksum')
   return join(libraryDir(), format === 'images' ? checksum : `${checksum}.${format}`)
 }
@@ -54,15 +54,17 @@ function sniff(bytes: Buffer, ext: string): DocumentFormat {
 
 type Outcome = { id: number; duplicate: boolean }
 
-async function addFile(db: ReaderDb, source: string): Promise<Outcome> {
+export async function addFile(db: ReaderDb, source: string): Promise<Outcome> {
   const bytes = await readChecked(source, MAX_BOOK_BYTES)
   const format = sniff(bytes, extname(source).toLowerCase())
   if (format === 'images') return addImages(db, [source], basename(source, extname(source)))
 
   const checksum = sha256(bytes)
   const existing = db.findDocumentByChecksum(checksum)
-  if (existing) return { id: existing.id, duplicate: true }
+  // a restored book can be waiting for its file
+  if (existing && existsSync(storedPath(checksum, format))) return { id: existing.id, duplicate: true }
   await copyFile(source, storedPath(checksum, format))
+  if (existing) return { id: existing.id, duplicate: false }
   const doc = db.addDocument({
     title: basename(source, extname(source)),
     format,
@@ -73,21 +75,29 @@ async function addFile(db: ReaderDb, source: string): Promise<Outcome> {
   return { id: doc.id, duplicate: false }
 }
 
-/** One image book from one or more JPG files, in the order given */
-async function addImages(db: ReaderDb, sources: string[], title: string): Promise<Outcome> {
+async function imagesChecksum(sources: string[]): Promise<string> {
   const hashes: string[] = []
   for (const source of sources) {
     const bytes = await readChecked(source, MAX_IMAGE_BYTES)
     if (sniff(bytes, extname(source).toLowerCase()) !== 'images') throw new Error('Only JPG files can be combined.')
     hashes.push(sha256(bytes))
   }
-  const checksum = sha256(`images:${hashes.join(',')}`)
-  const existing = db.findDocumentByChecksum(checksum)
-  if (existing) return { id: existing.id, duplicate: true }
+  return sha256(`images:${hashes.join(',')}`)
+}
 
+async function copyImages(sources: string[], checksum: string): Promise<void> {
   const folder = storedPath(checksum, 'images')
   mkdirSync(folder, { recursive: true })
   for (let i = 0; i < sources.length; i++) await copyFile(sources[i], join(folder, imageName(i + 1)))
+}
+
+/** One image book from one or more JPG files, in the order given */
+export async function addImages(db: ReaderDb, sources: string[], title: string): Promise<Outcome> {
+  const checksum = await imagesChecksum(sources)
+  const existing = db.findDocumentByChecksum(checksum)
+  if (existing && existsSync(storedPath(checksum, 'images'))) return { id: existing.id, duplicate: true }
+  await copyImages(sources, checksum)
+  if (existing) return { id: existing.id, duplicate: false }
   const doc = db.addDocument({
     title,
     format: 'images',
@@ -97,6 +107,38 @@ async function addImages(db: ReaderDb, sources: string[], title: string): Promis
   })
   return { id: doc.id, duplicate: false }
 }
+
+/** Gives an image book a new set of pages. Its notes and marks stay with their page numbers. */
+export async function replaceImages(db: ReaderDb, id: number, sources: string[]): Promise<Outcome> {
+  const file = db.getStoredFile(id)
+  const checksum = await imagesChecksum(sources)
+  if (file?.format !== 'images' || file.checksum === checksum || db.findDocumentByChecksum(checksum)) {
+    return addImages(db, sources, basename(dirname(sources[0])))
+  }
+  await copyImages(sources, checksum)
+  db.replaceContent(id, checksum, sources.length)
+  await rm(storedPath(file.checksum, 'images'), { recursive: true, force: true })
+  return { id, duplicate: false }
+}
+
+/** The stored files of a book, with the names they have in a backup. Empty if the book's file is missing. */
+export async function bookFiles(db: ReaderDb, id: number): Promise<{ name: string; path: string }[]> {
+  const file = db.getStoredFile(id)
+  if (!file) return []
+  const path = storedPath(file.checksum, file.format)
+  if (!existsSync(path)) return []
+  if (file.format !== 'images') return [{ name: `books/${file.checksum}.${file.format}`, path }]
+  const pages = (await readdir(path)).sort()
+  return pages.map((p) => ({ name: `books/${file.checksum}/${p}`, path: join(path, p) }))
+}
+
+export function hasFile(db: ReaderDb, id: number): boolean {
+  const file = db.getStoredFile(id)
+  return !!file && existsSync(storedPath(file.checksum, file.format))
+}
+
+export const byPageNumber = (a: string, b: string): number =>
+  basename(a).localeCompare(basename(b), undefined, { numeric: true, sensitivity: 'base' })
 
 export async function addBooks(db: ReaderDb, parent: BrowserWindow | null): Promise<ImportSummary | null> {
   const options = {
@@ -128,7 +170,7 @@ export async function importPaths(db: ReaderDb, parent: BrowserWindow | null, pa
   // page files sort the way people number them: 2 before 10
   const images = paths
     .filter((p) => IMAGE_EXTENSIONS.includes(extname(p).toLowerCase()))
-    .sort((a, b) => basename(a).localeCompare(basename(b), undefined, { numeric: true, sensitivity: 'base' }))
+    .sort(byPageNumber)
   let others = paths.filter((p) => !images.includes(p))
 
   if (images.length > 1) {

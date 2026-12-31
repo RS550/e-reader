@@ -8,6 +8,10 @@ No server, no network: the app blocks every non-local request.
 - Table of contents: read from the PDF or EPUB, or typed/pasted in by you. Collapsible and searchable.
 - Notes linked to the page you wrote them on, grouped by chapter and searchable, with headings, bold, italic,
   underline, bullet, numbered and check lists, and indents. Export to Word or plain text (File menu).
+- Books folder: choose a folder and new PDFs, EPUBs and JPGs in it appear in the library. A subfolder of JPGs
+  becomes one book. The app never changes or deletes files there.
+- Back up and restore (File menu or the library screen): everything, or only notes and marks. Restoring adds to
+  what you have and removes nothing.
 - Review sheet (Ctrl+E): your notes, gathered by chapter, for one chapter or the whole book; can be exported.
 - Bookmarks (Ctrl+D) and per-chapter progress (to read, read, reviewed), shown with the table of contents.
 - View > Tidy Layout breaks up EPUB text that arrived as one solid block (common in scanned books). It only

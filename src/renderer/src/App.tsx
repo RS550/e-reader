@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { ImportSummary, LibraryDocument, MenuCommand } from '@shared/types'
+import type { BackupKind, ImportSummary, LibraryDocument, MenuCommand } from '@shared/types'
 import Library from './Library'
 import Reader from './Reader'
 import { friendlyError } from './util'
@@ -51,10 +51,87 @@ export default function App(): React.JSX.Element {
     }
   }
 
+  // ---- books folder ----
+  const [folder, setFolder] = useState<string | null>(null)
+  useEffect(() => void window.reader.getBooksFolder().then(setFolder), [])
+
+  const scan = useCallback(async () => {
+    try {
+      const found = await window.reader.scanBooksFolder()
+      if (found.added === 0 && found.failed.length === 0) return
+      await refresh()
+      const parts = found.added ? [`Added ${found.added} from your books folder.`] : []
+      for (const f of found.failed) parts.push(`${f.fileName}: ${f.reason}`)
+      setMessage(parts.join(' '))
+    } catch (e) {
+      setMessage(friendlyError(e))
+    }
+  }, [refresh])
+
+  // while the library is showing, look for new files now and then
+  useEffect(() => {
+    if (openId !== null || !folder) return
+    void scan()
+    const timer = setInterval(() => void scan(), 10000)
+    window.addEventListener('focus', scan)
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener('focus', scan)
+    }
+  }, [openId, folder, scan])
+
+  async function chooseFolder(): Promise<void> {
+    await show(null)
+    setFolder(await window.reader.chooseBooksFolder())
+    await scan()
+  }
+
+  async function stopFolder(): Promise<void> {
+    await window.reader.stopBooksFolder()
+    setFolder(null)
+  }
+
+  // ---- backup and restore ----
+  /** Closes any open book first, which saves whatever is being written */
+  async function withLibrary(working: string, task: () => Promise<string | null>): Promise<void> {
+    if (busy) return
+    setBusy(true)
+    try {
+      await show(null)
+      setMessage(working)
+      // let the closing book send off its last changes
+      await new Promise((done) => setTimeout(done, 200))
+      setMessage(await task())
+      await refresh()
+    } catch (e) {
+      setMessage(friendlyError(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const backup = (kind: BackupKind): Promise<void> =>
+    withLibrary('Backing up…', () => window.reader.createBackup(kind, { ...window.localStorage }))
+
+  const restore = (): Promise<void> =>
+    withLibrary('Restoring…', async () => {
+      const result = await window.reader.restoreBackup()
+      if (!result) return null
+      // preferences already chosen on this computer are kept
+      for (const [key, value] of Object.entries(result.settings)) {
+        if (window.localStorage.getItem(key) === null) window.localStorage.setItem(key, value)
+      }
+      return result.message
+    })
+
   const menuHandler = useRef<(c: MenuCommand) => void>(() => undefined)
   menuHandler.current = (command) => {
     if (command === 'add-books' && !busy) void add()
     else if (command === 'show-library') void show(null)
+    else if (command === 'books-folder') void chooseFolder()
+    else if (command === 'backup-full') void backup('full')
+    else if (command === 'backup-study') void backup('study')
+    else if (command === 'restore-backup') void restore()
   }
   useEffect(() => window.reader.onMenuCommand((c) => menuHandler.current(c)), [])
 
@@ -69,6 +146,11 @@ export default function App(): React.JSX.Element {
       busy={busy}
       message={message}
       onAdd={() => void add()}
+      folder={folder}
+      onChooseFolder={() => void chooseFolder()}
+      onStopFolder={() => void stopFolder()}
+      onBackup={(kind) => void backup(kind)}
+      onRestore={() => void restore()}
       onOpen={(id) => void show(id)}
       onRename={async (id, title) => {
         await window.reader.updateDocument(id, { title })

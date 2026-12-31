@@ -1,11 +1,16 @@
 import { useState } from 'react'
-import type { LibraryDocument } from '@shared/types'
+import type { BackupKind, LibraryDocument } from '@shared/types'
 
 interface Props {
   docs: LibraryDocument[]
   busy: boolean
   message: string | null
   onAdd: () => void
+  folder: string | null
+  onChooseFolder: () => void
+  onStopFolder: () => void
+  onBackup: (kind: BackupKind) => void
+  onRestore: () => void
   onOpen: (id: number) => void
   onRename: (id: number, title: string) => Promise<void>
   onRemove: (doc: LibraryDocument) => Promise<void>
@@ -14,12 +19,13 @@ interface Props {
 const FORMAT_LABEL = { pdf: 'PDF', epub: 'EPUB', images: 'JPG' }
 
 function progress(d: LibraryDocument): string {
+  if (d.missing) return 'File missing: add it again'
   if (!d.pageCount) return 'Not opened yet'
   const unit = d.format === 'epub' ? 'Section' : 'Page'
   return `${unit} ${Math.min(d.lastPage, d.pageCount)} of ${d.pageCount}`
 }
 
-export default function Library({ docs, busy, message, onAdd, onOpen, onRename, onRemove }: Props): React.JSX.Element {
+export default function Library({ docs, busy, message, onAdd, onOpen, onRename, onRemove, ...more }: Props): React.JSX.Element {
   const [renaming, setRenaming] = useState<{ id: number; title: string } | null>(null)
 
   async function finishRename(): Promise<void> {
@@ -35,6 +41,38 @@ export default function Library({ docs, busy, message, onAdd, onOpen, onRename, 
           {busy ? 'Adding…' : 'Add books'}
         </button>
       </header>
+      <div className="library-tools">
+        {more.folder ? (
+          <p>
+            <span className="muted">Books folder:</span> <span className="folder-path">{more.folder}</span>{' '}
+            <button className="link" onClick={more.onChooseFolder}>
+              Change
+            </button>{' '}
+            <button className="link" onClick={more.onStopFolder}>
+              Stop using
+            </button>
+          </p>
+        ) : (
+          <p>
+            <button className="link" onClick={more.onChooseFolder}>
+              Choose a books folder…
+            </button>{' '}
+            <span className="muted">New books you put there appear here.</span>
+          </p>
+        )}
+        <p>
+          <span className="muted">Back up:</span>{' '}
+          <button className="link" onClick={() => more.onBackup('full')} disabled={busy}>
+            Everything
+          </button>{' '}
+          <button className="link" onClick={() => more.onBackup('study')} disabled={busy}>
+            Study data only
+          </button>{' '}
+          <button className="link" onClick={more.onRestore} disabled={busy}>
+            Restore…
+          </button>
+        </p>
+      </div>
       {message && (
         <p className="library-message" role="status">
           {message}
@@ -68,7 +106,7 @@ export default function Library({ docs, busy, message, onAdd, onOpen, onRename, 
                   />
                 </form>
               ) : (
-                <button className="book-main" onClick={() => onOpen(d.id)}>
+                <button className="book-main" onClick={() => onOpen(d.id)} disabled={d.missing}>
                   <span className="badge">{FORMAT_LABEL[d.format]}</span>
                   <span className="book-title">{d.title}</span>
                   <span className="muted">{progress(d)}</span>

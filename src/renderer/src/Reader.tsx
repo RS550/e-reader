@@ -96,6 +96,7 @@ export default function Reader({ doc, onDocumentChanged, onClose }: Props): Reac
   const [peeked, setPeeked] = useState<Set<string>>(() => new Set())
   const [bookmarks, setBookmarks] = useState<Bookmark[]>([])
   const [progress, setProgress] = useState<Record<string, ChapterStatus>>({})
+  const [naming, setNaming] = useState<{ id: number; label: string } | null>(null)
   const [reviewing, setReviewing] = useState<string | null>(null)
   const viewerRef = useRef<HTMLDivElement>(null)
   const epubRef = useRef<EpubHandle>(null)
@@ -239,6 +240,13 @@ export default function Reader({ doc, onDocumentChanged, onClose }: Props): Reac
     void window.reader.listBookmarks(doc.id).then(setBookmarks)
     void window.reader.listProgress(doc.id).then(setProgress)
   }, [doc.id])
+
+  async function saveName(): Promise<void> {
+    if (!naming) return
+    setNaming(null)
+    await window.reader.renameBookmark(naming.id, naming.label)
+    setBookmarks(await window.reader.listBookmarks(doc.id))
+  }
 
   // an EPUB section scrolls, so a bookmark there also has to be near where you are
   const bookmarkHere = bookmarks.find(
@@ -590,11 +598,36 @@ export default function Reader({ doc, onDocumentChanged, onClose }: Props): Reac
                   <summary>Bookmarks ({bookmarks.length})</summary>
                   {bookmarks.map((b) => {
                     const { chapter, place } = bookmarkLabel(b)
+                    const name = b.label || chapter || place
                     return (
                       <div key={b.id} className="bookmark">
-                        <button className="bookmark-go" onClick={() => goTo(b.page, '', b.fraction, b.block)}>
-                          <span>{chapter || place}</span>
-                          {chapter && <span className="muted">{place}</span>}
+                        {naming?.id === b.id ? (
+                          <input
+                            autoFocus
+                            value={naming.label}
+                            placeholder={chapter || place}
+                            maxLength={200}
+                            aria-label="Bookmark name"
+                            onChange={(e) => setNaming({ id: b.id, label: e.target.value })}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') void saveName()
+                              if (e.key === 'Escape') setNaming(null)
+                            }}
+                            onBlur={() => void saveName()}
+                          />
+                        ) : (
+                          <button className="bookmark-go" onClick={() => goTo(b.page, '', b.fraction, b.block)}>
+                            <span>{name}</span>
+                            {name !== place && <span className="muted">{place}</span>}
+                          </button>
+                        )}
+                        <button
+                          className="link"
+                          aria-label={`Rename bookmark at ${place}`}
+                          title="Name this bookmark"
+                          onClick={() => setNaming({ id: b.id, label: b.label })}
+                        >
+                          ✎
                         </button>
                         <button
                           className="link"
