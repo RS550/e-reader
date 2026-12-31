@@ -1,6 +1,9 @@
 import { DatabaseSync } from 'node:sqlite'
 import { MIGRATIONS } from './migrations'
 import type {
+  Bookmark,
+  ChapterStatus,
+  NewBookmark,
   DocumentFormat,
   DocumentPatch,
   LibraryDocument,
@@ -262,6 +265,49 @@ export class ReaderDb {
          ON CONFLICT(document_id, page) DO UPDATE SET data = excluded.data`
       )
       .run(documentId, page, JSON.stringify(marks))
+  }
+
+  listBookmarks(documentId: number): Bookmark[] {
+    const rows = this.db
+      .prepare('SELECT * FROM bookmarks WHERE document_id = ? ORDER BY page, fraction, id')
+      .all(documentId) as unknown as (Omit<Bookmark, 'documentId' | 'anchors'> & { document_id: number; anchors: string })[]
+    return rows.map((r) => ({
+      id: r.id,
+      documentId: r.document_id,
+      page: r.page,
+      fraction: r.fraction,
+      block: r.block,
+      anchors: JSON.parse(r.anchors) as string[]
+    }))
+  }
+
+  addBookmark(documentId: number, b: NewBookmark): Bookmark {
+    const info = this.db
+      .prepare('INSERT INTO bookmarks (document_id, page, fraction, block, anchors) VALUES (?, ?, ?, ?, ?)')
+      .run(documentId, b.page, b.fraction, b.block, JSON.stringify(b.anchors))
+    return { ...b, id: Number(info.lastInsertRowid), documentId }
+  }
+
+  deleteBookmark(id: number): void {
+    this.db.prepare('DELETE FROM bookmarks WHERE id = ?').run(id)
+  }
+
+  listProgress(documentId: number): Record<string, ChapterStatus> {
+    const rows = this.db.prepare('SELECT chapter, status FROM progress WHERE document_id = ?').all(documentId)
+    return Object.fromEntries(
+      (rows as unknown as { chapter: string; status: ChapterStatus }[]).map((r) => [r.chapter, r.status])
+    )
+  }
+
+  setProgress(documentId: number, chapters: string[], status: ChapterStatus | null): void {
+    this.transaction(() => {
+      const remove = this.db.prepare('DELETE FROM progress WHERE document_id = ? AND chapter = ?')
+      const insert = this.db.prepare('INSERT INTO progress (document_id, chapter, status) VALUES (?, ?, ?)')
+      for (const chapter of new Set(chapters)) {
+        remove.run(documentId, chapter)
+        if (status) insert.run(documentId, chapter, status)
+      }
+    })
   }
 
   getDocument(id: number): LibraryDocument {

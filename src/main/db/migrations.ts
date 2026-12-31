@@ -72,5 +72,24 @@ export const MIGRATIONS: Migration[] = [
     data        TEXT    NOT NULL,
     PRIMARY KEY (document_id, page)
   );
+  `,
+
+  // v4: bookmarks, and how far you have got with each chapter. Chapters are known by name, not row id,
+  // so progress survives the contents being edited.
+  `
+  CREATE TABLE bookmarks (
+    id          INTEGER PRIMARY KEY,
+    document_id INTEGER NOT NULL REFERENCES documents (id) ON DELETE CASCADE,
+    page        INTEGER NOT NULL,
+    fraction    REAL    NOT NULL DEFAULT 0,
+    block       INTEGER NOT NULL DEFAULT -1,
+    anchors     TEXT    NOT NULL DEFAULT '[]'
+  );
+  CREATE TABLE progress (
+    document_id INTEGER NOT NULL REFERENCES documents (id) ON DELETE CASCADE,
+    chapter     TEXT    NOT NULL,
+    status      TEXT    NOT NULL CHECK (status IN ('read', 'reviewed')),
+    PRIMARY KEY (document_id, chapter)
+  );
   `
 ]

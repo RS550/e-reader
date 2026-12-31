@@ -47,6 +47,19 @@ export function sectionAt(
   return best
 }
 
+/** A contents entry with the groups above it, as one string */
+export function sectionPath(s: Pick<Section, 'title' | 'groupName'>): string {
+  const path = s.groupName ? s.groupName.split(GROUP_SEP) : []
+  if (path[path.length - 1] !== s.title) path.push(s.title)
+  return path.join(GROUP_SEP)
+}
+
+/** Whether `path` is the chosen chapter or something inside it */
+export const inScope = (path: string, scope: string): boolean => path === scope || path.startsWith(scope + GROUP_SEP)
+
+/** How a chapter's reading progress is filed: by name, so it survives the contents being edited */
+export const chapterKey = (s: Pick<Section, 'title' | 'groupName'>): string => JSON.stringify([s.groupName, s.title])
+
 export interface NoteGroup {
   key: string
   title: string
@@ -67,9 +80,7 @@ export function groupNotes(notes: Note[], sections: Section[], pageOffset: numbe
       key = s ? `s${s.id}` : 'before'
       if (!s) title = 'Before the first chapter'
       else {
-        const path = s.groupName ? s.groupName.split(GROUP_SEP) : []
-        if (path[path.length - 1] !== s.title) path.push(s.title)
-        title = path.join(GROUP_SEP)
+        title = sectionPath(s)
       }
     } else if (note.page !== null) {
       key = 'all'

@@ -8,6 +8,10 @@ No server, no network: the app blocks every non-local request.
 - Table of contents: read from the PDF or EPUB, or typed/pasted in by you. Collapsible and searchable.
 - Notes linked to the page you wrote them on, grouped by chapter and searchable, with headings, bold, italic,
   underline, bullet, numbered and check lists, and indents. Export to Word or plain text (File menu).
+- Review sheet (Ctrl+E): your notes, gathered by chapter, for one chapter or the whole book; can be exported.
+- Bookmarks (Ctrl+D) and per-chapter progress (to read, read, reviewed), shown with the table of contents.
+- View > Tidy Layout breaks up EPUB text that arrived as one solid block (common in scanned books). It only
+  changes how the page is shown, and is remembered per book. It cannot restore code indentation.
 - Highlighter, eraser and cover boxes for studying. Text is highlighted where it can be selected; PDF and JPG
   pages also have freehand, line, rectangle and ellipse tools. EPUB covers attach to text. Click a cover to peek.
 - Select several JPGs together to make one book (ordered by file name: 2 comes before 10).

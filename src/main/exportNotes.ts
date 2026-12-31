@@ -2,7 +2,7 @@ import { BrowserWindow, dialog } from 'electron'
 import { writeFile } from 'node:fs/promises'
 import { AlignmentType, Document, HeadingLevel, LevelFormat, Packer, Paragraph, TextRun } from 'docx'
 import type { ReaderDb } from './db/database'
-import { groupNotes, placeLabel } from '../shared/notes'
+import { groupNotes, inScope, placeLabel } from '../shared/notes'
 import type { NoteGroup } from '../shared/notes'
 import type { ExportKind, LibraryDocument, NoteNode } from '../shared/types'
 
@@ -133,14 +133,17 @@ export async function exportNotes(
   db: ReaderDb,
   documentId: number,
   kind: ExportKind,
-  parent: BrowserWindow | null
+  parent: BrowserWindow | null,
+  scope?: string
 ): Promise<string | null> {
   const doc = db.getDocument(documentId)
-  const groups = groupNotes(db.listNotes(documentId), db.listSections(documentId), doc.pageOffset, doc.format)
+  const groups = groupNotes(db.listNotes(documentId), db.listSections(documentId), doc.pageOffset, doc.format).filter(
+    (g) => scope === undefined || inScope(g.title, scope)
+  )
   const safeName = doc.title.replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ').trim().slice(0, 100) || 'Book'
   const options = {
     title: 'Export notes',
-    defaultPath: `${safeName} notes.${kind}`,
+    defaultPath: `${safeName} ${scope === undefined ? 'notes' : 'review'}.${kind}`,
     filters: [kind === 'docx' ? { name: 'Word document', extensions: ['docx'] } : { name: 'Text file', extensions: ['txt'] }]
   }
   const result = parent ? await dialog.showSaveDialog(parent, options) : await dialog.showSaveDialog(options)

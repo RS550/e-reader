@@ -6,7 +6,7 @@ import { ReaderDb } from './db/database'
 import { exportNotes } from './exportNotes'
 import { addBooks, readDocumentData, removeDocument } from './library'
 import { IPC } from '../shared/types'
-import type { DocumentPatch, MenuCommand, MenuState, NewNote, NewSection, NoteNode, PageMarks } from '../shared/types'
+import type { DocumentPatch, MenuCommand, MenuState, NewNote, NewSection, NoteNode, PageMarks, NewBookmark } from '../shared/types'
 
 let db: ReaderDb
 
@@ -135,7 +135,7 @@ function attachContextMenu(win: BrowserWindow): void {
 
 // ---------- application menu ----------
 
-let menuState: MenuState = { hasBook: false, hasPageNumbers: false }
+let menuState: MenuState = { hasBook: false, hasPageNumbers: false, isEpub: false, tidy: false }
 
 function sendCommand(command: MenuCommand): void {
   const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
@@ -187,6 +187,15 @@ function buildMenu(): Menu {
       submenu: [
         { label: 'Show or Hide Side Panel (Ctrl+B)', enabled: s.hasBook, click: () => sendCommand('toggle-sidebar') },
         { label: 'Search Contents (Ctrl+F)', enabled: s.hasBook, click: () => sendCommand('focus-search') },
+        { label: 'Bookmark This Page (Ctrl+D)', enabled: s.hasBook, click: () => sendCommand('toggle-bookmark') },
+        { label: 'Review Sheet (Ctrl+E)', enabled: s.hasBook, click: () => sendCommand('review-sheet') },
+        {
+          label: 'Tidy Layout (EPUB)',
+          type: 'checkbox',
+          enabled: s.isEpub,
+          checked: s.tidy,
+          click: () => sendCommand('toggle-tidy')
+        },
         { type: 'separator' },
         { role: 'resetZoom' },
         { role: 'zoomIn' },
@@ -324,14 +333,49 @@ function registerIpc(): void {
     if (!isInt(id)) throw new Error('Invalid id')
     db.deleteNote(id)
   })
-  ipcMain.handle(IPC.exportNotes, (e, documentId: unknown, kind: unknown) => {
+  ipcMain.handle(IPC.exportNotes, (e, documentId: unknown, kind: unknown, scope: unknown) => {
     if (!isInt(documentId) || (kind !== 'docx' && kind !== 'txt')) throw new Error('Invalid export request')
-    return exportNotes(db, documentId, kind, BrowserWindow.fromWebContents(e.sender))
+    const only = typeof scope === 'string' ? scope : undefined
+    return exportNotes(db, documentId, kind, BrowserWindow.fromWebContents(e.sender), only)
+  })
+  ipcMain.handle(IPC.listBookmarks, (_e, documentId: unknown) => {
+    if (!isInt(documentId)) throw new Error('Invalid id')
+    return db.listBookmarks(documentId)
+  })
+  ipcMain.handle(IPC.addBookmark, (_e, documentId: unknown, place: unknown) => {
+    const b = (place ?? {}) as Partial<NewBookmark>
+    if (!isInt(documentId) || !isInt(b.page) || b.page < 1) throw new Error('Invalid bookmark')
+    return db.addBookmark(documentId, {
+      page: b.page,
+      fraction: Number(b.fraction) || 0,
+      block: isInt(b.block) ? b.block : -1,
+      anchors: Array.isArray(b.anchors) ? b.anchors.filter((a) => typeof a === 'string').slice(0, 1000) : []
+    })
+  })
+  ipcMain.handle(IPC.deleteBookmark, (_e, id: unknown) => {
+    if (!isInt(id)) throw new Error('Invalid id')
+    db.deleteBookmark(id)
+  })
+  ipcMain.handle(IPC.listProgress, (_e, documentId: unknown) => {
+    if (!isInt(documentId)) throw new Error('Invalid id')
+    return db.listProgress(documentId)
+  })
+  ipcMain.handle(IPC.setProgress, (_e, documentId: unknown, keys: unknown, status: unknown) => {
+    if (!isInt(documentId) || !Array.isArray(keys) || !keys.every((k) => typeof k === 'string')) {
+      throw new Error('Invalid progress')
+    }
+    if (status !== null && status !== 'read' && status !== 'reviewed') throw new Error('Invalid progress')
+    db.setProgress(documentId, keys.slice(0, 10000), status)
   })
 
   ipcMain.on(IPC.menuState, (_e, state: unknown) => {
     const m = (state ?? {}) as Partial<Record<keyof MenuState, unknown>>
-    const next: MenuState = { hasBook: m.hasBook === true, hasPageNumbers: m.hasPageNumbers === true }
+    const next: MenuState = {
+      hasBook: m.hasBook === true,
+      hasPageNumbers: m.hasPageNumbers === true,
+      isEpub: m.isEpub === true,
+      tidy: m.tidy === true
+    }
     if (JSON.stringify(next) === JSON.stringify(menuState)) return
     menuState = next
     Menu.setApplicationMenu(buildMenu())

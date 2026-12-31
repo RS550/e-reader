@@ -2,6 +2,7 @@ import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef } from 'rea
 import type { EpubBook } from './epub'
 import { COLORS, ERASER_PX, addRange, eraseText, rangeAt, selectedOffsets } from './marks'
 import type { MarkProps } from './PageLayer'
+import { applyTidy, removeTidy } from './tidy'
 
 /** Where the reader has asked to go. A new `tick` means "jump again", even to the same place. */
 export interface Target {
@@ -33,6 +34,8 @@ interface Props {
   /** Anchors the table of contents points at in this section */
   anchors: string[]
   marking: MarkProps
+  /** Break up unbroken text */
+  tidy: boolean
 }
 
 /** The reading style: comfortable defaults first, then the few things that must win over the book's own CSS */
@@ -49,6 +52,8 @@ function readerCss(fontScale: number): string {
       .join(' ')}
     ::highlight(cover) { background-color: #6b6f76; color: transparent; }
     ::highlight(peeked) { text-decoration: underline dashed #6b6f76; }
+    [data-tidy] { display: block; }
+    [data-tidy='paragraph'] { height: 0.85em; }
     body.tool-erase { cursor: cell; user-select: none; }
     body.tool-highlight, body.tool-cover { cursor: text; }
     ${dark ? 'body * { color: inherit !important; background-color: transparent !important; } a[data-section] { color: #6fb1b4 !important; }' : ''}
@@ -87,8 +92,13 @@ const EpubView = forwardRef<EpubHandle, Props>(function EpubView(props, ref) {
     const node = anchor
       ? (doc.getElementById(anchor) ?? doc.getElementsByName(anchor)[0])
       : doc.querySelectorAll(BLOCKS)[block]
-    if (node) node.scrollIntoView()
-    else el.scrollTop = fraction * (el.scrollHeight - el.clientHeight)
+    const saved = fraction * (el.scrollHeight - el.clientHeight)
+    if (node) {
+      node.scrollIntoView()
+      // go to the exact spot when it is still inside that paragraph; after a text size change it may not be
+      const { height } = node.getBoundingClientRect()
+      if (!anchor && saved > el.scrollTop - 60 && saved < el.scrollTop + height) el.scrollTop = saved // 60: the gap above
+    } else el.scrollTop = saved
     report()
   }
 
@@ -191,9 +201,30 @@ const EpubView = forwardRef<EpubHandle, Props>(function EpubView(props, ref) {
       const section = Number(link.getAttribute('data-section'))
       if (section) latest.current.onGo(section, link.getAttribute('data-anchor') ?? '', 0)
     })
+    if (latest.current.tidy) applyTidy(doc)
     jump()
     paint()
   }
+
+  // switching the layout keeps the same words at the top of the window
+  useEffect(() => {
+    const doc = frame.current?.contentDocument
+    if (!doc?.body || loadedIndex.current !== index) return
+    const top = doc.caretRangeFromPoint(doc.body.getBoundingClientRect().left + 40, 40)
+    let offset = 0
+    if (top && (scroller()?.scrollTop ?? 0) > 0) {
+      const before = doc.createRange()
+      before.selectNodeContents(doc.body)
+      before.setEnd(top.startContainer, top.startOffset)
+      offset = before.toString().length
+    }
+    if (props.tidy) applyTidy(doc)
+    else removeTidy(doc)
+    paint()
+    const at = offset ? rangeAt(doc.body, offset, offset + 1) : null
+    const el = scroller()
+    if (at && el) el.scrollTop += at.getBoundingClientRect().top - 40
+  }, [props.tidy]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (loadedIndex.current === index) paint()

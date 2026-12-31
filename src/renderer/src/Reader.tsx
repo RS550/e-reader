@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { LibraryDocument, MenuCommand, NewSection, Note, Section } from '@shared/types'
+import type {
+  Bookmark,
+  ChapterStatus,
+  ExportKind,
+  LibraryDocument,
+  MenuCommand,
+  NewSection,
+  Note,
+  Section
+} from '@shared/types'
 import { openPdf } from './pdf'
 import type { PDFDocumentProxy } from './pdf'
 import { openEpub } from './epub'
@@ -15,7 +24,8 @@ import MarkTools from './MarkTools'
 import type { MarkProps } from './PageLayer'
 import { useMarks } from './useMarks'
 import type { Tool } from './marks'
-import { sectionAt } from '@shared/notes'
+import { chapterKey, placeLabel, sectionAt, sectionPath } from '@shared/notes'
+import ReviewSheet from './ReviewSheet'
 import { useNotes } from './useNotes'
 import Toc from './Toc'
 import { readOutline } from './outline'
@@ -76,12 +86,17 @@ export default function Reader({ doc, onDocumentChanged, onClose }: Props): Reac
   const [openGroups, setOpenGroups] = useState<Set<string>>(() => new Set())
   const [revealTick, setRevealTick] = useState(0)
   const searchRef = useRef<HTMLInputElement>(null)
+  // remembered for each book, since only some books need it
+  const [tidy, setTidy] = useState(() => remembered(`tidy:${doc.id}`, 'off') === 'on')
   const [notice, setNotice] = useState<string | null>(null)
   const marks = useMarks(doc.id, setNotice)
   const [tool, setTool] = useState<Tool>('none')
   const [color, setColor] = useState(() => remembered('markColor', 'yellow'))
   const [coversHidden, setCoversHidden] = useState(false)
   const [peeked, setPeeked] = useState<Set<string>>(() => new Set())
+  const [bookmarks, setBookmarks] = useState<Bookmark[]>([])
+  const [progress, setProgress] = useState<Record<string, ChapterStatus>>({})
+  const [reviewing, setReviewing] = useState<string | null>(null)
   const viewerRef = useRef<HTMLDivElement>(null)
   const epubRef = useRef<EpubHandle>(null)
   const [viewerWidth, setViewerWidth] = useState(800)
@@ -219,6 +234,59 @@ export default function Reader({ doc, onDocumentChanged, onClose }: Props): Reac
     if (note.page !== null) goTo(note.page, '', note.fraction, note.block)
   }
 
+  // ---- bookmarks and chapter progress ----
+  useEffect(() => {
+    void window.reader.listBookmarks(doc.id).then(setBookmarks)
+    void window.reader.listProgress(doc.id).then(setProgress)
+  }, [doc.id])
+
+  // an EPUB section scrolls, so a bookmark there also has to be near where you are
+  const bookmarkHere = bookmarks.find(
+    (b) => b.page === page && (!isEpub || Math.abs(b.fraction - position.fraction) < 0.02)
+  )
+
+  async function toggleBookmark(): Promise<void> {
+    try {
+      if (bookmarkHere) await window.reader.deleteBookmark(bookmarkHere.id)
+      else {
+        await window.reader.addBookmark(doc.id, {
+          page,
+          fraction: isEpub ? position.fraction : 0,
+          block: isEpub ? (epubRef.current?.topBlock() ?? -1) : -1,
+          anchors: isEpub ? position.passed : []
+        })
+      }
+      setBookmarks(await window.reader.listBookmarks(doc.id))
+    } catch {
+      setNotice('Could not save the bookmark.')
+    }
+  }
+
+  function bookmarkLabel(b: Bookmark): { chapter: string; place: string } {
+    const s = sectionAt(sections, b.page, b.anchors, doc.pageOffset, isEpub)
+    const place = placeLabel({ ...b, content: { type: 'doc' }, createdAt: '', updatedAt: '' }, doc.format, doc.pageOffset)
+    return { chapter: s?.title ?? '', place }
+  }
+
+  async function setStatus(keys: string[], status: ChapterStatus | null): Promise<void> {
+    try {
+      await window.reader.setProgress(doc.id, keys, status)
+      setProgress(await window.reader.listProgress(doc.id))
+    } catch {
+      setNotice('Could not save your progress.')
+    }
+  }
+
+  const readCount = sections.filter((s) => progress[chapterKey(s)]).length
+  const reviewedCount = sections.filter((s) => progress[chapterKey(s)] === 'reviewed').length
+
+  function openReview(): void {
+    void notes.flush()
+    setTool('none')
+    // start on the chapter being read; the sheet falls back to the whole book if it has no notes
+    setReviewing(currentSection ? sectionPath(currentSection) : '')
+  }
+
   // ---- size the side panel: notes want more room than contents ----
   const [widths, setWidths] = useState(() => ({
     contents: Number(remembered('contentsWidth', '300')) || 300,
@@ -244,6 +312,10 @@ export default function Reader({ doc, onDocumentChanged, onClose }: Props): Reac
   const keyHandler = useRef<(e: KeyboardEvent) => void>(() => undefined)
   keyHandler.current = (e) => {
     if (settingsOpen || editing) return // dialogs handle their own keys
+    if (reviewing !== null) {
+      if (e.key === 'Escape') setReviewing(null)
+      return
+    }
     const t = e.target as HTMLElement | null
     const typing = !!t && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName))
     if (t?.isContentEditable && (e.ctrlKey || e.metaKey)) return // Ctrl+B is bold while writing
@@ -254,6 +326,14 @@ export default function Reader({ doc, onDocumentChanged, onClose }: Props): Reac
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
       e.preventDefault()
       return setSidebar(!sidebarOpen)
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') {
+      e.preventDefault()
+      return void toggleBookmark()
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'e') {
+      e.preventDefault()
+      return openReview()
     }
     if (typing) return
     const key = e.key.toLowerCase()
@@ -311,11 +391,11 @@ export default function Reader({ doc, onDocumentChanged, onClose }: Props): Reac
     }
   }
 
-  async function exportNotes(kind: 'docx' | 'txt'): Promise<void> {
+  async function exportNotes(kind: ExportKind, scope?: string): Promise<void> {
     setNotice(null)
     try {
       await notes.flush()
-      const path = await window.reader.exportNotes(doc.id, kind)
+      const path = await window.reader.exportNotes(doc.id, kind, scope)
       if (path) setNotice(`Notes saved to ${path}`)
     } catch (e) {
       setNotice(`Could not export: ${friendlyError(e)}`)
@@ -381,9 +461,12 @@ export default function Reader({ doc, onDocumentChanged, onClose }: Props): Reac
 
   // ---- menu bar ----
   useEffect(() => {
-    window.reader.setMenuState({ hasBook: true, hasPageNumbers: !isEpub })
-    return () => window.reader.setMenuState({ hasBook: false, hasPageNumbers: false })
-  }, [isEpub])
+    window.reader.setMenuState({ hasBook: true, hasPageNumbers: !isEpub, isEpub, tidy })
+  }, [isEpub, tidy])
+  useEffect(
+    () => () => window.reader.setMenuState({ hasBook: false, hasPageNumbers: false, isEpub: false, tidy: false }),
+    []
+  )
 
   const menuHandler = useRef<(c: MenuCommand) => void>(() => undefined)
   menuHandler.current = (command) => {
@@ -391,9 +474,14 @@ export default function Reader({ doc, onDocumentChanged, onClose }: Props): Reac
     else if (command === 'open-settings') setSettingsOpen(true)
     else if (command === 'edit-contents') setEditing(true)
     else if (command === 'remove-book') void removeBook()
-    else if (command === 'export-docx') void exportNotes('docx')
+    else if (command === 'toggle-tidy') {
+      remember(`tidy:${doc.id}`, tidy ? 'off' : 'on')
+      setTidy(!tidy)
+    } else if (command === 'export-docx') void exportNotes('docx')
     else if (command === 'export-txt') void exportNotes('txt')
     else if (command === 'focus-search') focusSearch()
+    else if (command === 'toggle-bookmark') void toggleBookmark()
+    else if (command === 'review-sheet') openReview()
   }
   useEffect(() => window.reader.onMenuCommand((c) => menuHandler.current(c)), [])
 
@@ -456,6 +544,7 @@ export default function Reader({ doc, onDocumentChanged, onClose }: Props): Reac
             sections={sections}
             store={notes}
             onNew={newNote}
+            onReview={openReview}
             onJump={jumpToNote}
             tools={
               <MarkTools
@@ -496,6 +585,38 @@ export default function Reader({ doc, onDocumentChanged, onClose }: Props): Reac
               />
             </div>
             <nav className="toc" aria-label="Contents">
+              {bookmarks.length > 0 && !searching && (
+                <details className="bookmarks" open>
+                  <summary>Bookmarks ({bookmarks.length})</summary>
+                  {bookmarks.map((b) => {
+                    const { chapter, place } = bookmarkLabel(b)
+                    return (
+                      <div key={b.id} className="bookmark">
+                        <button className="bookmark-go" onClick={() => goTo(b.page, '', b.fraction, b.block)}>
+                          <span>{chapter || place}</span>
+                          {chapter && <span className="muted">{place}</span>}
+                        </button>
+                        <button
+                          className="link"
+                          aria-label={`Remove bookmark at ${place}`}
+                          title="Remove bookmark"
+                          onClick={() => void window.reader.deleteBookmark(b.id).then(() => window.reader.listBookmarks(doc.id)).then(setBookmarks)}
+                        >
+                          ×
+                        </button>
+                      </div>
+                    )
+                  })}
+                </details>
+              )}
+              {sections.length > 0 && !searching && (
+                <div className="progress">
+                  <progress max={sections.length} value={readCount} aria-label="Chapters read" />
+                  <span className="muted">
+                    {readCount} of {sections.length} read · {reviewedCount} reviewed
+                  </span>
+                </div>
+              )}
               {sections.length === 0 && (
                 <p className="muted pad">
                   This book has no built-in table of contents. You can add one from the Edit menu.
@@ -523,6 +644,8 @@ export default function Reader({ doc, onDocumentChanged, onClose }: Props): Reac
                 revealTick={revealTick}
                 onJump={(s) => goTo(pageOf(s), s.anchor)}
                 showPages={!isEpub}
+                progress={progress}
+                onStatus={(s, status) => void setStatus([chapterKey(s)], status)}
               />
             </nav>
           </>
@@ -570,6 +693,17 @@ export default function Reader({ doc, onDocumentChanged, onClose }: Props): Reac
           {isEpub && <span className="muted">{Math.round(position.fraction * 100)}%</span>}
           {!isEpub && doc.pageOffset !== 0 && printedPage >= 1 && <span className="muted">(book p. {printedPage})</span>}
           <span className="spacer" />
+          <button
+            className={`secondary small bookmark-toggle${bookmarkHere ? ' on' : ''}`}
+            onClick={() => void toggleBookmark()}
+            aria-pressed={!!bookmarkHere}
+            aria-label="Bookmark"
+            title={`${bookmarkHere ? 'Remove bookmark' : 'Bookmark this page'} (Ctrl+D)`}
+          >
+            <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+              <path d="M6 3h12v18l-6-4.500L6 21z" fill={bookmarkHere ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
+            </svg>
+          </button>
           <button className="secondary small" onClick={() => resize(-1)} aria-label={isEpub ? 'Smaller text' : 'Zoom out'}>
             {isEpub ? 'A−' : '−'}
           </button>
@@ -612,10 +746,28 @@ export default function Reader({ doc, onDocumentChanged, onClose }: Props): Reac
               onGo={goTo}
               onKey={onKey}
               marking={marking}
+              tidy={tidy}
             />
           )}
         </div>
       </section>
+
+      {reviewing !== null && (
+        <ReviewSheet
+          doc={doc}
+          notes={notes.notes}
+          sections={sections}
+          initialScope={reviewing}
+          message={notice}
+          onJump={(note) => {
+            setReviewing(null)
+            jumpToNote(note)
+          }}
+          onExport={(kind, scope) => void exportNotes(kind, scope)}
+          onReviewed={(keys) => void setStatus(keys, 'reviewed')}
+          onClose={() => setReviewing(null)}
+        />
+      )}
 
       {editing && (
         <ContentsEditor

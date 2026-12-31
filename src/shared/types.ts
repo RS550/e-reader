@@ -77,6 +77,19 @@ export interface Note extends NewNote {
 
 export type ExportKind = 'docx' | 'txt'
 
+/** A saved place in a book */
+export interface NewBookmark extends Omit<NotePlace, 'page'> {
+  page: number
+}
+
+export interface Bookmark extends NewBookmark {
+  id: number
+  documentId: number
+}
+
+/** How far you have got with a chapter. A chapter with no status is still to be read. */
+export type ChapterStatus = 'read' | 'reviewed'
+
 /** A drawn mark. Points are fractions of the page's width and height, so they survive zooming. */
 export interface Stroke {
   id: string
@@ -127,6 +140,9 @@ export type MenuCommand =
   | 'focus-search'
   | 'open-settings'
   | 'edit-contents'
+  | 'toggle-tidy'
+  | 'toggle-bookmark'
+  | 'review-sheet'
   | 'export-docx'
   | 'export-txt'
   | 'remove-book'
@@ -137,6 +153,10 @@ export interface MenuState {
   hasBook: boolean
   /** The open book has page numbers that can be offset (PDF and images) */
   hasPageNumbers: boolean
+  /** An EPUB is open, so Tidy Layout applies */
+  isEpub: boolean
+  /** Tidy Layout is on for the open book */
+  tidy: boolean
 }
 
 /** The only calls the renderer is allowed to make. Implemented in main, exposed via preload. */
@@ -165,7 +185,14 @@ export interface ReaderApi {
   updateNote(id: number, content: NoteNode): Promise<void>
   deleteNote(id: number): Promise<void>
   /** Asks where to save, then writes all of a book's notes. Resolves to the path, or null if cancelled. */
-  exportNotes(documentId: number, kind: ExportKind): Promise<string | null>
+  exportNotes(documentId: number, kind: ExportKind, scope?: string): Promise<string | null>
+
+  listBookmarks(documentId: number): Promise<Bookmark[]>
+  addBookmark(documentId: number, place: NewBookmark): Promise<Bookmark>
+  deleteBookmark(id: number): Promise<void>
+  /** Chapter keys (see chapterKey) and their status */
+  listProgress(documentId: number): Promise<Record<string, ChapterStatus>>
+  setProgress(documentId: number, keys: string[], status: ChapterStatus | null): Promise<void>
 
   listMarks(documentId: number): Promise<{ page: number; marks: PageMarks }[]>
   /** Replaces everything marked on one page */
@@ -188,5 +215,10 @@ export const IPC = {
   deleteNote: 'notes:delete',
   exportNotes: 'notes:export',
   listMarks: 'marks:list',
-  saveMarks: 'marks:save'
+  saveMarks: 'marks:save',
+  listBookmarks: 'bookmarks:list',
+  addBookmark: 'bookmarks:add',
+  deleteBookmark: 'bookmarks:delete',
+  listProgress: 'progress:list',
+  setProgress: 'progress:set'
 } as const

@@ -11,12 +11,13 @@ interface Props {
   sections: Section[]
   store: NotesStore
   onNew: () => void
+  onReview: () => void
   onJump: (note: Note) => void
   /** The highlighter and its companions */
   tools: React.ReactNode
 }
 
-export default function NotesPanel({ doc, sections, store, onNew, onJump, tools }: Props): React.JSX.Element {
+export default function NotesPanel({ doc, sections, store, onNew, onReview, onJump, tools }: Props): React.JSX.Element {
   const [query, setQuery] = useState('')
   const { notes, activeId, state } = store
 
@@ -37,9 +38,14 @@ export default function NotesPanel({ doc, sections, store, onNew, onJump, tools 
   return (
     <div className="notes-panel">
       {tools}
-      <button className="small new-note" onClick={onNew}>
-        + Note on this page
-      </button>
+      <div className="notes-actions">
+        <button className="small" onClick={onNew}>
+          + Note on this page
+        </button>
+        <button className="secondary small" onClick={onReview} title="Your notes gathered by chapter (Ctrl+E)">
+          Review sheet
+        </button>
+      </div>
 
       <div className="notes-list">
         {notes.length === 0 && <p className="muted">No notes yet. Each note remembers the page you write it on.</p>}

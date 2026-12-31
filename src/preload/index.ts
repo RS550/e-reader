@@ -23,7 +23,12 @@ const api: ReaderApi = {
   addNote: (documentId, note) => ipcRenderer.invoke(IPC.addNote, documentId, note),
   updateNote: (id, content) => ipcRenderer.invoke(IPC.updateNote, id, content),
   deleteNote: (id) => ipcRenderer.invoke(IPC.deleteNote, id),
-  exportNotes: (documentId, kind) => ipcRenderer.invoke(IPC.exportNotes, documentId, kind),
+  exportNotes: (documentId, kind, scope) => ipcRenderer.invoke(IPC.exportNotes, documentId, kind, scope),
+  listBookmarks: (documentId) => ipcRenderer.invoke(IPC.listBookmarks, documentId),
+  addBookmark: (documentId, place) => ipcRenderer.invoke(IPC.addBookmark, documentId, place),
+  deleteBookmark: (id) => ipcRenderer.invoke(IPC.deleteBookmark, id),
+  listProgress: (documentId) => ipcRenderer.invoke(IPC.listProgress, documentId),
+  setProgress: (documentId, keys, status) => ipcRenderer.invoke(IPC.setProgress, documentId, keys, status),
   listMarks: (documentId) => ipcRenderer.invoke(IPC.listMarks, documentId),
   saveMarks: (documentId, page, marks) => ipcRenderer.invoke(IPC.saveMarks, documentId, page, marks)
 }
