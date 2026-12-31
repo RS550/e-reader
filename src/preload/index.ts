@@ -1,0 +1,29 @@
+import { contextBridge, ipcRenderer } from 'electron'
+import { IPC } from '../shared/types'
+import type { MenuCommand, ReaderApi } from '../shared/types'
+
+const api: ReaderApi = {
+  setMenuState: (state) => ipcRenderer.send(IPC.menuState, state),
+  onMenuCommand: (callback) => {
+    const handler = (_e: unknown, command: MenuCommand): void => callback(command)
+    ipcRenderer.on(IPC.menuCommand, handler)
+    return () => {
+      ipcRenderer.removeListener(IPC.menuCommand, handler)
+    }
+  },
+  addBooks: () => ipcRenderer.invoke(IPC.addBooks),
+  listDocuments: () => ipcRenderer.invoke(IPC.listDocuments),
+  getDocumentData: (id, page) => ipcRenderer.invoke(IPC.getDocumentData, id, page),
+  updateDocument: (id, patch) => ipcRenderer.invoke(IPC.updateDocument, id, patch),
+  deleteDocument: (id) => ipcRenderer.invoke(IPC.deleteDocument, id),
+  listSections: (documentId) => ipcRenderer.invoke(IPC.listSections, documentId),
+  replaceSections: (documentId, sections, fromBook) =>
+    ipcRenderer.invoke(IPC.replaceSections, documentId, sections, fromBook),
+  listNotes: (documentId) => ipcRenderer.invoke(IPC.listNotes, documentId),
+  addNote: (documentId, note) => ipcRenderer.invoke(IPC.addNote, documentId, note),
+  updateNote: (id, content) => ipcRenderer.invoke(IPC.updateNote, id, content),
+  deleteNote: (id) => ipcRenderer.invoke(IPC.deleteNote, id),
+  exportNotes: (documentId, kind) => ipcRenderer.invoke(IPC.exportNotes, documentId, kind)
+}
+
+contextBridge.exposeInMainWorld('reader', api)

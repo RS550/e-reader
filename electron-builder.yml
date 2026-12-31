@@ -1,0 +1,31 @@
+appId: local.ereader.app
+productName: E-Reader
+directories:
+  buildResources: build
+  output: release
+files:
+  - out/**
+  - package.json
+extraResources:
+  - from: resources/dictionaries
+    to: dictionaries
+npmRebuild: false
+win:
+  target:
+    - target: nsis
+      arch: x64
+  icon: build/icon.png
+  artifactName: E-Reader-Setup-${version}.${ext}
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: E-Reader
+  # uninstalling keeps your library and notes (they live in your user profile)
+  deleteAppDataOnUninstall: false
+mac:
+  target: dmg
+linux:
+  target: AppImage
