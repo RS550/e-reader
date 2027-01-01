@@ -39,10 +39,20 @@ Ctrl+B / I / U format.
    npm install
    npm run dev
    ```
-3. Build an installer: `npm run dist:win`. It appears in `release/` as `E-Reader-Setup-<version>.exe`.
+## Install it
+1. Close E-Reader, then in this folder: `npm run dist:win`.
+2. Run `release\E-Reader-Setup-<version>.exe`. It adds desktop and Start menu shortcuts.
 
-The installer is not code-signed, so Windows SmartScreen will warn the first time: choose **More info**, then
-**Run anyway**.
+The installer is not code-signed, so Windows SmartScreen may warn: choose **More info**, then **Run anyway**.
+
+The installed app uses the same library as `npm run dev`, so books and notes carry over.
+
+### Double-click to open
+Right-click a PDF, EPUB or JPG, choose **Open with** > **E-Reader**. To make it the default, use
+**Choose another app** and **Always**. Opening a file adds a copy to the library; changes to marks and notes
+are kept there, and the file you clicked is left alone.
+
+To update, pull the new code and run both steps again. The library is kept.
 
 ## Where data lives
 `%APPDATA%\e-reader` (Windows): `library.db` (contents, notes, reading positions) and `library\` (copies of

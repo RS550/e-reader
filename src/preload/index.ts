@@ -3,6 +3,12 @@ import { IPC } from '../shared/types'
 import type { MenuCommand, ReaderApi } from '../shared/types'
 
 const api: ReaderApi = {
+  openPending: () => ipcRenderer.invoke(IPC.openPending),
+  onOpenRequest: (handler) => {
+    const listener = (): void => handler()
+    ipcRenderer.on(IPC.openRequested, listener)
+    return () => ipcRenderer.removeListener(IPC.openRequested, listener)
+  },
   pickPages: () => ipcRenderer.invoke(IPC.pickPages),
   forgetPicked: () => ipcRenderer.invoke(IPC.forgetPicked),
   applyPages: (documentId, plan) => ipcRenderer.invoke(IPC.applyPages, documentId, plan),

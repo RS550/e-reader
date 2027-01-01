@@ -53,6 +53,22 @@ export default function App(): React.JSX.Element {
     }
   }
 
+  // ---- files opened from Explorer ----
+  async function openRequested(): Promise<void> {
+    try {
+      const summary = await window.reader.openPending()
+      if (!summary) return
+      setMessage(summary.failed.length ? describe(summary) : null)
+      await show(summary.openId)
+    } catch (e) {
+      setMessage(friendlyError(e))
+    }
+  }
+  useEffect(() => {
+    void openRequested()
+    return window.reader.onOpenRequest(() => void openRequested())
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
   // ---- books folder ----
   const [folder, setFolder] = useState<string | null>(null)
   useEffect(() => void window.reader.getBooksFolder().then(setFolder), [])

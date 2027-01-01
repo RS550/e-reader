@@ -182,6 +182,9 @@ export interface MenuState {
 
 /** The only calls the renderer is allowed to make. Implemented in main, exposed via preload. */
 export interface ReaderApi {
+  /** Adds and reports the file the app was asked to open, if there is one */
+  openPending(): Promise<ImportSummary | null>
+  onOpenRequest(handler: () => void): () => void
   pickPages(): Promise<PickedFile[]>
   forgetPicked(): Promise<void>
   applyPages(documentId: number, plan: PageSource[]): Promise<void>
@@ -259,6 +262,8 @@ export interface PickedFile {
 }
 
 export const IPC = {
+  openPending: 'open:pending',
+  openRequested: 'open:requested',
   menuState: 'menu:state',
   menuCommand: 'menu:command',
   addBooks: 'documents:add',

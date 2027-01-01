@@ -6,10 +6,12 @@ import { ReaderDb } from './db/database'
 import { exportNotes } from './exportNotes'
 import { createBackup, restoreBackup } from './backup'
 import { booksFolder, chooseBooksFolder, scanBooksFolder, stopBooksFolder } from './folder'
-import { addBooks, readDocumentData, removeDocument, hasFile } from './library'
+import { addBooks, importPaths, readDocumentData, removeDocument, hasFile } from './library'
 import { MAX_PLACE } from '../shared/place'
 import { exportEpubPdf, exportPdf, startPictures, writePicture } from './exportBook'
 import { applyPages, forgetPicked, pickPages } from './pages'
+import type { ImportSummary } from '../shared/types'
+import { queueFile, queueFiles, takeFiles } from './openFiles'
 import { IPC } from '../shared/types'
 import type { ExportPage, PageSource, DocumentPatch, MenuCommand, MenuState, NewNote, NewSection, NoteNode, PageMarks, NewBookmark } from '../shared/types'
 
@@ -451,6 +453,20 @@ function registerIpc(): void {
     Menu.setApplicationMenu(buildMenu())
   })
   ipcMain.handle(IPC.addBooks, (e) => addBooks(db, BrowserWindow.fromWebContents(e.sender)))
+  ipcMain.handle(IPC.openPending, async (e) => {
+    const paths = takeFiles()
+    if (!paths.length) return null
+    // each file is its own book, so double-clicking never stops to ask about combining pictures
+    const total: ImportSummary = { added: 0, duplicates: 0, failed: [], openId: null }
+    for (const path of paths) {
+      const s = await importPaths(db, parentOf(e), [path])
+      total.added += s.added
+      total.duplicates += s.duplicates
+      total.failed.push(...s.failed)
+      total.openId = s.openId ?? total.openId
+    }
+    return total
+  })
   ipcMain.handle(IPC.listDocuments, () => db.listDocuments().map((d) => ({ ...d, missing: !hasFile(db, d.id) })))
   ipcMain.handle(IPC.getDocumentData, (_e, id: unknown, page: unknown) => {
     if (!isInt(id) || (page !== undefined && (!isInt(page) || page < 1))) throw new Error('Invalid id')
@@ -511,7 +527,16 @@ function createWindow(): void {
 if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
-  app.on('second-instance', () => {
+  // Windows taskbar and shortcuts group the app under this
+  if (process.platform === 'win32') app.setAppUserModelId('local.ereader.app')
+  queueFiles(process.argv, process.cwd())
+  app.on('open-file', (e, path) => {
+    e.preventDefault() // macOS
+    if (queueFile(path)) BrowserWindow.getAllWindows()[0]?.webContents.send(IPC.openRequested)
+  })
+
+  app.on('second-instance', (_e, argv, workingDirectory) => {
+    if (queueFiles(argv, workingDirectory)) BrowserWindow.getAllWindows()[0]?.webContents.send(IPC.openRequested)
     const [win] = BrowserWindow.getAllWindows()
     if (win) {
       if (win.isMinimized()) win.restore()

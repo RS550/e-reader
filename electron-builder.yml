@@ -16,6 +16,17 @@ win:
       arch: x64
   icon: build/icon.png
   artifactName: E-Reader-Setup-${version}.${ext}
+  # lets Windows offer E-Reader for these files, so they open with a double-click
+  fileAssociations:
+    - ext: pdf
+      name: E-Reader.pdf
+      description: PDF document
+    - ext: epub
+      name: E-Reader.epub
+      description: EPUB book
+    - ext: [jpg, jpeg]
+      name: E-Reader.jpg
+      description: JPG picture
 nsis:
   oneClick: false
   perMachine: false
